@@ -1,8 +1,39 @@
 """Bounded Linux directory metadata observation; never a content backup."""
 import os
+from pathlib import Path
 import re
 import stat
 import time
+
+
+def read_review_file(path, limit, roots=None):
+    """Read one stable regular plan or manifest. References inside a plan are confined to reviewed directories."""
+    path = Path(path)
+    parent = path.parent.resolve(strict=True)
+    if roots is not None and not any(parent.is_relative_to(root) for root in roots):
+        raise ValueError("manifest outside reviewed directories")
+    target = parent / path.name
+    before = target.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        raise ValueError("invalid review input")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+        directory = open_directory(str(parent))
+        try:
+            fd = os.open(target.name, flags | os.O_NOFOLLOW, dir_fd=directory)
+        finally:
+            os.close(directory)
+    else:
+        fd = os.open(target, flags)
+    with os.fdopen(fd, "rb") as stream:
+        if not os.path.samestat(before, os.fstat(fd)):
+            raise ValueError("review input replaced")
+        raw = stream.read(limit + 1)
+        after = os.fstat(fd)
+        if (len(raw) > limit or before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns
+                or target.resolve(strict=True) != target or not os.path.samestat(after, target.lstat())):
+            raise ValueError("review input changed")
+    return raw
 
 
 def mountpoints():

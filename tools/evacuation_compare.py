@@ -7,7 +7,7 @@ import stat
 import sys
 import time
 
-from evacuation_files import file_inventory, mount_id, open_directory
+from evacuation_files import file_inventory, mount_id, open_directory, read_review_file
 
 MAX_ENTRIES = 50000
 MAX_MANIFEST = 64 * 1024**2
@@ -164,11 +164,9 @@ def scan_tree(root, *, byte_limit=64 * 1024**3, seconds=900):
     return report
 
 
-def read_manifest(path):
-    with open(path, "rb") as source:
-        raw = source.read(MAX_MANIFEST + 1)
-    if len(raw) > MAX_MANIFEST:
-        raise ValueError("manifest too large")
+def read_manifest(path, roots=None):
+    raw = read_review_file(path, MAX_MANIFEST, roots)
+
     def unique(pairs):
         value = {}
         for key, item in pairs:

@@ -15,15 +15,16 @@ function browser(japanese = false) {
     querySelectorAll(tag) { return this.children.filter(n => n.tag === tag); }
     click() { this.events.click?.(); }
   }
+  const origin = 'vscode-webview://approval-panel';
   const html = panelHTML('a'.repeat(36), japanese);
   const elements = new Map([...html.matchAll(/id="([A-Za-z]+)"/g)].map(m => [m[1], new Element(m[1])]));
   const writes = []; let receive;
   vm.runInNewContext(html.match(/<script nonce="[a-f0-9]+">([\s\S]*)<\/script>/)[1], {
     acquireVsCodeApi: () => ({postMessage: m => writes.push(JSON.parse(JSON.stringify(m)))}),
     document: {getElementById: id => elements.get(id), createElement: tag => new Element(tag)},
-    window: {addEventListener: (type, fn) => { assert.equal(type, 'message'); receive = fn; }}
+    window: {origin, addEventListener: (type, fn) => { assert.equal(type, 'message'); receive = fn; }}
   });
-  return {html, writes, el: id => elements.get(id), receive: data => receive({data}),
+  return {html, writes, el: id => elements.get(id), receive: (data, sender = origin) => receive({data, origin: sender}),
     text: id => { const content = node => node.textContent + node.children.map(content).join('\n'); return content(elements.get(id)); }};
 }
 const id = 'a'.repeat(32), token = 'b'.repeat(64);
@@ -55,6 +56,17 @@ test('complete scope is displayed as literal text; initial choice is one shot an
   b.el('deny').click(); b.el('allow').click();
   assert.deepEqual(b.writes[1], {type: 'decide', request_id: id, token, approved: false, save: 'ask-global'});
   assert.equal(b.writes.length, 2); assert.equal(b.el('allow').disabled, true);
+});
+test('only messages from this webview origin can present or close an approval', () => {
+  const b = browser();
+  for (const sender of ['vscode-webview://different-panel', 'null']) {
+    b.receive({type: 'selected', view: selection()}, sender);
+    b.el('allow').click();
+    assert.deepEqual(b.writes, [{type: 'ready'}]);
+  }
+  b.receive({type: 'unavailable'}, 'vscode-webview://different-panel');
+  b.receive({type: 'selected', view: selection()});
+  assert.equal(b.el('allow').disabled, false);
 });
 test('saving allow or deny disables the inconsistent current answer; current Env binding stays visible', () => {
   const b = browser(); b.receive({type: 'selected', view: selection()});

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from evacuation_compare import compare_manifests, read_manifest
+from evacuation_files import read_review_file
 
 CATEGORIES = ("managed-data", "host-settings", "manual-files", "external-data")
 MAX_PLAN = 1024 * 1024
@@ -35,10 +36,7 @@ def _text(value, *, required=False):
 
 
 def read_plan(path):
-    with open(path, "rb") as stream:
-        raw = stream.read(MAX_PLAN + 1)
-    if len(raw) > MAX_PLAN:
-        raise ValueError("selection too large")
+    raw = read_review_file(path, MAX_PLAN)
     plan = json.loads(raw, object_pairs_hook=_unique)
     if not isinstance(plan, dict) or set(plan) != {"format", "categories", "items"} or type(plan["format"]) is not int or plan["format"] != 1:
         raise ValueError("invalid selection")
@@ -68,8 +66,11 @@ def read_plan(path):
     return plan
 
 
-def review(plan, directory):
+def review(plan, directory, manifest_roots=()):
     """Read one pair at a time; an unreadable item must not hide other results."""
+    roots = tuple(root.resolve(strict=True) for root in (directory, *manifest_roots))
+    if not all(root.is_dir() for root in roots):
+        raise ValueError("manifest root must be a directory")
     rows = []
     for item in plan["items"]:
         row = {key: item[key] for key in ("name", "category", "source", "decision", "reason")}
@@ -79,10 +80,13 @@ def review(plan, directory):
             source = directory / item["source_manifest"]
             restored = directory / item["restored_manifest"]
             try:
+                for path in (source, restored):
+                    if not any(path.parent.resolve(strict=True).is_relative_to(root) for root in roots):
+                        raise ValueError("manifest outside reviewed directories")
                 if source.samefile(restored):
                     row["status"] = "same-manifest"
                 else:
-                    result = compare_manifests(read_manifest(source), read_manifest(restored))
+                    result = compare_manifests(read_manifest(source, roots), read_manifest(restored, roots))
                     row["status"] = "incomplete" if not result["comparison_complete"] else "matching" if result["matching"] else "different"
                     row["comparison"] = result
             except (OSError, ValueError, TypeError, KeyError, RecursionError):
@@ -120,9 +124,11 @@ def main(argv=None):
     sub.add_parser("template", help="print an editable selection with every category unreviewed")
     report = sub.add_parser("report", help="compare the selected saved manifests on Linux or Windows")
     report.add_argument("selection")
+    report.add_argument("--manifest-root", type=Path, action="append", default=[],
+                        help="additional reviewed manifest directory (repeatable)")
     args = parser.parse_args(argv)
     try:
-        result = template() if args.action == "template" else review(read_plan(args.selection), Path(args.selection).absolute().parent)
+        result = template() if args.action == "template" else review(read_plan(args.selection), Path(args.selection).absolute().parent, args.manifest_root)
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         print("Selection unavailable. Check its format, unique names, category decisions and exclusion reasons. No data changed.", file=sys.stderr)
         return 2

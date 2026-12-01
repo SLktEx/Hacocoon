@@ -106,6 +106,18 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             subject.read_plan(path)
 
+    def test_plan_requires_an_explicit_root_for_external_manifests(self):
+        other = self.root / "elsewhere"
+        other.mkdir()
+        selected = self.root / "selection"
+        selected.mkdir()
+        existing = self.root / "restored.json"
+        existing.rename(other / "restored.json")
+        (self.root / "source.json").rename(selected / "source.json")
+        self.item["restored_manifest"] = "../elsewhere/restored.json"
+        self.assertEqual(subject.review(self.plan, selected)["items"][0]["status"], "manifest-unavailable")
+        self.assertEqual(subject.review(self.plan, selected, [other])["items"][0]["status"], "matching")
+
     def test_cli_resolves_paths_beside_plan_and_preserves_nonzero_results(self):
         path = self.save("selection.json", self.plan)
         output = io.StringIO()

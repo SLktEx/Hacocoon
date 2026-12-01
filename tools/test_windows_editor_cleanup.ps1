@@ -103,8 +103,9 @@ foreach ($flush in @($false,$true)) {
     finally { [Console]::SetOut($previous) }
     if ($primary -cne 'Original editor refusal' -or -not $cleaned) { throw 'Diagnostic sink replaced refusal or cleanup' }
 }
-function ConvertTo-Json { throw 'SECRET serialization' }
-try {
+& {
+    function Invoke-FailingSerialization { throw 'SECRET serialization' }
+    Set-Alias -Name ConvertTo-Json -Value Invoke-FailingSerialization -Scope Local
     if ((Get-DiagnosticText $receipt) -ne '') { throw 'Failed serialization emitted output' }
-} finally { Remove-Item Function:ConvertTo-Json }
+}
 Write-Host 'Editor filesystem diagnostic projection / hostile values / failed sinks: PASS'

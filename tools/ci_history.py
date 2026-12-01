@@ -17,6 +17,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ci_report import write_report
+
 BAD = {"failure", "timed_out", "action_required", "startup_failure"}
 CLASSES = {"product", "fixture", "infrastructure"}
 
@@ -203,8 +205,7 @@ def main(argv=None):
     if missing_variants:
         print("CI evidence has no successful terminal metadata for required jobs: " +
               ", ".join(missing_variants), file=sys.stderr)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
+    write_report(args.output, report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as stream:

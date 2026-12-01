@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -64,12 +63,7 @@ jobs:
       - name: Test Windows code with coverage
         shell: pwsh
         run: |
-          $testArgs = @(
-            'test',
-            '-count=1',
-            '-shuffle=on',
-            '-covermode=atomic',
-            '-coverprofile=coverage_windows.out',
+          $packages = @(
             './internal/platform/wsl/reclaim',
             './internal/client/reclaim',
             './internal/cli/wsl',
@@ -80,7 +74,8 @@ jobs:
             './internal/platform/wsl/launch',
             './internal/streamio'
           )
-          & go @testArgs
+          $covered = ($packages + './internal/platform/winprocess' + './internal/platform/wsl/coord') -join ','
+          & go test -count=1 -shuffle=on -covermode=atomic "-coverpkg=$covered" '-coverprofile=coverage_windows.out' @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish Windows coverage
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -110,7 +105,20 @@ jobs:
           name: go-coverage-windows
           path: .
       - name: Test with coverage
-        run: go test -count=1 -shuffle=on -covermode=atomic -coverprofile=coverage.out ./...
+        shell: bash
+        run: |
+          go test -count=1 -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile="$RUNNER_TEMP/linux.cover" ./...
+          # Each test binary can report the same instrumented source block.
+          awk 'NR == 1 { print; next } { hits[$1 " " $2] += $3 } END { for (block in hits) print block, hits[block] }' \
+            "$RUNNER_TEMP/linux.cover" > coverage.out
+      - name: Collect coverage from the CLI orchestrator journey
+        shell: bash
+        run: |
+          export GOCOVERDIR="$RUNNER_TEMP/orchestrator-coverage"
+          mkdir -p "$GOCOVERDIR"
+          GOFLAGS=-cover bash test/e2e/orchestrator.sh
+          go tool covdata textfmt -i="$GOCOVERDIR" -o=coverage_orchestrator.out
+          test -s coverage_orchestrator.out
       - name: Summarize coverage
         shell: bash
         run: |
@@ -126,25 +134,6 @@ jobs:
             echo "Windows: $windows_total"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Read public main SonarQube gate details
-        continue-on-error: true
-        if: vars.SONAR_ENABLED == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          api=https://sonarcloud.io/api
-          project=SLktEx_Hacocoon
-          curl -fsS --retry 2 -G "$api/qualitygates/project_status" --data-urlencode "projectKey=$project" |
-            jq -c '.projectStatus | {status,period,periods,conditions}'
-          curl -fsS --retry 2 -G "$api/issues/search" --data-urlencode "componentKeys=$project" \
-            --data-urlencode 'branch=main' --data-urlencode 'sinceLeakPeriod=true' --data-urlencode 'resolved=false' \
-            --data-urlencode 'impactSoftwareQualities=SECURITY,RELIABILITY' --data-urlencode 'ps=500' |
-            jq -c '.paging, (.issues[] | {key,rule,component,line,message,impacts,type,severity})'
-          curl -fsS --retry 2 -G "$api/measures/component_tree" --data-urlencode "component=$project" \
-            --data-urlencode 'branch=main' --data-urlencode 'qualifiers=FIL' --data-urlencode 'metricKeys=new_lines_to_cover,new_uncovered_lines' \
-            --data-urlencode 's=metricPeriod' --data-urlencode 'metricSort=new_uncovered_lines' --data-urlencode 'metricPeriodSort=1' \
-            --data-urlencode 'metricSortFilter=withMeasuresOnly' --data-urlencode 'asc=false' --data-urlencode 'ps=50' |
-            jq -c '.paging, (.components[] | {path,measures})'
       - name: SonarQube Cloud scan
         if: vars.SONAR_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: SonarSource/sonarqube-scan-action@22918119ff8e1ca75a623e15c8296b6ea4fbe28f # v8.2.1

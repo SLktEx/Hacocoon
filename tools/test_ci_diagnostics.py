@@ -1,13 +1,36 @@
 #!/usr/bin/env python3
 import json
+import os
+from pathlib import Path
+import tempfile
 import subprocess
 import sys
 import unittest
 from unittest.mock import patch
 from ci_diagnostics import inventory, probe
+from ci_report import write_report
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_report_is_confined_and_replaces_only_the_selected_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "work"
+            workspace.mkdir()
+            outside = Path(tmp) / "retained"
+            outside.write_text("kept")
+            target = workspace / "report.json"
+            os.link(outside, target)
+            runner = {"GITHUB_ACTIONS": "true", "GITHUB_WORKSPACE": str(workspace), "RUNNER_TEMP": str(workspace)}
+            with patch.dict(os.environ, runner):
+                write_report(target, {"schema": 1})
+                with self.assertRaises(ValueError):
+                    write_report(workspace / ".." / "retained", {"schema": 2})
+                with self.assertRaises(TypeError):
+                    write_report(target, {"bad": object()})
+            self.assertEqual(json.loads(target.read_text()), {"schema": 1})
+            self.assertEqual(outside.read_text(), "kept")
+            self.assertEqual(list(workspace.iterdir()), [target])
+
     def test_command_failures_remain_unavailable_or_timed_out(self):
         for error, state in ((OSError("private"), "unavailable"),
                              (subprocess.TimeoutExpired(["fixture"], 10), "timeout")):

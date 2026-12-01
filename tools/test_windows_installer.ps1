@@ -356,26 +356,30 @@ $cachePath = Join-Path $cacheRoot 'ubuntu.wsl'
 $cacheFunction = $ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'Get-CachedUbuntuWslImage' }
 [IO.File]::WriteAllText($cacheFunctionFile, $cacheFunction.Extent.Text)
 $ProgressPreference = 'Continue'
-$script:downloads = 0
-$script:expectedHash = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+# Both image tests use the same network fixture. The standalone installer runs
+# in a child script scope, so share the fixture object with its command doubles.
+$downloadFixture = @{ ExpectedHash='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'; Downloads=0; DiscoveryCalls=0; NativeCalls=0 }
+function Get-TestWslImageMetadata {
+    $asset = @{ Url = 'https://example.invalid/ubuntu.wsl'; Sha256 = $downloadFixture.ExpectedHash }
+    return @{ ModernDistributions = @{ Ubuntu = @(@{ Name = 'Ubuntu-26.04'; Amd64Url = $asset; Arm64Url = $asset }) } }
+}
+function Save-TestWslImage([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing) {
+    Assert-Equal $Uri 'https://example.invalid/ubuntu.wsl'
+    Assert-Equal $ProgressPreference 'SilentlyContinue'
+    Assert-Equal $UseBasicParsing.IsPresent $true
+    $downloadFixture.Downloads++
+    [IO.File]::WriteAllText($OutFile, 'abc')
+}
 try {
     . $cacheFunctionFile
-    function Invoke-RestMethod {
-        $asset = @{ Url = 'https://example.invalid/ubuntu.wsl'; Sha256 = $script:expectedHash }
-        return @{ ModernDistributions = @{ Ubuntu = @(@{ Name = 'Ubuntu-26.04'; Amd64Url = $asset; Arm64Url = $asset }) } }
-    }
-    function Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing) {
-        Assert-Equal $ProgressPreference 'SilentlyContinue'
-        Assert-Equal $UseBasicParsing.IsPresent $true
-        $script:downloads++
-        [IO.File]::WriteAllText($OutFile, 'abc')
-    }
+    Set-Alias -Name Invoke-RestMethod -Value Get-TestWslImageMetadata -Scope Local
+    Set-Alias -Name Invoke-WebRequest -Value Save-TestWslImage -Scope Local
     Assert-Equal (Get-CachedUbuntuWslImage) $cachePath
     Assert-Equal (Get-CachedUbuntuWslImage) $cachePath
-    Assert-Equal $script:downloads 1
+    Assert-Equal $downloadFixture.Downloads 1
     Assert-Equal $ProgressPreference 'Continue'
     [IO.File]::Delete($cachePath)
-    $script:expectedHash = '0' * 64
+    $downloadFixture.ExpectedHash = '0' * 64
     $hashMismatch = $false
     try { Get-CachedUbuntuWslImage | Out-Null } catch { $hashMismatch = $_.Exception.Message -like '*SHA256 mismatch*' }
     Assert-Equal $hashMismatch $true
@@ -383,6 +387,7 @@ try {
     Assert-Equal ([IO.File]::Exists($cachePath + '.download')) $false
     Assert-Equal $ProgressPreference 'Continue'
 } finally {
+    Remove-Item Alias:Invoke-RestMethod, Alias:Invoke-WebRequest
     foreach ($file in @($cachePath, ($cachePath + '.download'), $cacheFunctionFile)) { [IO.File]::Delete($file) }
     [IO.Directory]::Delete($cacheRoot)
 }
@@ -395,20 +400,8 @@ $downloadRoot = Join-Path ([IO.Path]::GetTempPath()) ('haco-download-only-' + [g
 $downloadInstaller = Join-Path $downloadRoot 'install-windows.ps1'
 $downloadImage = Join-Path $downloadRoot 'ubuntu.wsl'
 [IO.File]::Copy($installer, $downloadInstaller)
-# The invoked installer has its own script scope. Share one parent fixture
-# object instead of resolving $script: counters from inside that child script.
-$downloadFixture = @{ ExpectedHash=''; Downloads=0; DiscoveryCalls=0; NativeCalls=0 }
-function Invoke-RestMethod {
-    $asset = @{ Url = 'https://example.invalid/ubuntu.wsl'; Sha256 = $downloadFixture.ExpectedHash }
-    return @{ ModernDistributions = @{ Ubuntu = @(@{ Name = 'Ubuntu-26.04'; Amd64Url = $asset; Arm64Url = $asset }) } }
-}
-function Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing) {
-    Assert-Equal $ProgressPreference 'SilentlyContinue'
-    Assert-Equal $UseBasicParsing.IsPresent $true
-    $downloadFixture.Downloads++
-    [IO.File]::WriteAllText($OutFile, 'abc')
-}
-function Get-Command([string]$Name) {
+$downloadFixture.Downloads = 0
+function Find-TestWslCommand([string]$Name) {
     Assert-Equal $Name 'wsl.exe'
     $downloadFixture.DiscoveryCalls++
     throw 'test-wsl-discovery-boundary'
@@ -418,6 +411,9 @@ function wsl.exe {
     throw 'Download-only mode must not invoke WSL'
 }
 try {
+    Set-Alias -Name Invoke-RestMethod -Value Get-TestWslImageMetadata -Scope Local
+    Set-Alias -Name Invoke-WebRequest -Value Save-TestWslImage -Scope Local
+    Set-Alias -Name Get-Command -Value Find-TestWslCommand -Scope Local
     $downloadFixture.ExpectedHash = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
     Assert-Equal (@([IO.Directory]::GetFiles($downloadRoot)).Count) 1
     & $downloadInstaller -DownloadWslImageOnly
@@ -462,7 +458,7 @@ try {
     Assert-Equal $downloadFixture.DiscoveryCalls 1
     Assert-Equal $downloadFixture.NativeCalls 0
 } finally {
-    Remove-Item -LiteralPath function:Get-Command, function:wsl.exe
+    Remove-Item -LiteralPath Alias:Get-Command, Alias:Invoke-RestMethod, Alias:Invoke-WebRequest, function:wsl.exe
     foreach ($file in @($downloadImage, ($downloadImage + '.download'), $downloadInstaller)) { [IO.File]::Delete($file) }
     [IO.Directory]::Delete($downloadRoot)
 }

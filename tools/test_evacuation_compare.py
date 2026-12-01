@@ -31,6 +31,17 @@ class ComparisonTests(unittest.TestCase):
         path.write_text(json.dumps(value))
         return subject.read_manifest(path)
 
+    def test_manifest_reader_refuses_links_and_special_files(self):
+        real = self.root / "manifest.json"
+        real.write_text(json.dumps(self.scan()))
+        indirect = self.root / "link.json"
+        indirect.symlink_to(real)
+        fifo = self.root / "stream.json"
+        os.mkfifo(fifo)
+        for path in (indirect, fifo):
+            with self.subTest(path=path.name), self.assertRaises((OSError, ValueError)):
+                subject.read_manifest(path)
+
     def test_native_tar_restoration_compares_contents_modes_links_and_attributes(self):
         (self.source / ".git").mkdir()
         (self.source / ".git" / "HEAD").write_text("ref: refs/heads/test\n")

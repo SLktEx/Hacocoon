@@ -7,7 +7,7 @@ function browserMain(ja) {
   const el = id => document.getElementById(id);
   const text = (en, jp) => ja ? jp : en;
   const printable = value => String(value ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
-    c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+    c => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
   let selected, busy = false, closed = false;
   const words = {
     heading: text('Review an operation', '操作を確認する'),
@@ -69,6 +69,8 @@ function browserMain(ja) {
   el('allow').addEventListener('click', () => { if (!el('allow').disabled) submit(true); });
   el('deny').addEventListener('click', () => { if (!el('deny').disabled) submit(false); });
   window.addEventListener('message', event => {
+    // The VS Code host forwards extension messages from the webview's own origin.
+    if (event.origin !== window.origin || event.origin === 'null') return;
     const m = event.data;
     if (!m || closed) return;
     if (m.type === 'busy') { busy = true; controls(); return; }

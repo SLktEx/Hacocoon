@@ -92,6 +92,8 @@ JSONを編集し、`managed-data`（管理対象）、`host-settings`（Host設�
 保持対象を既存手順で保存・復元し、後述の `evacuation_compare.py scan` で両側を調べます。
 結果のファイルを `source_manifest` と `restored_manifest` に指定します。
 絶対パス以外は `selection.json` のある場所からの相対パスです。
+マニフェストは選択ファイルのあるディレクトリか、その配下に置きます。
+別の場所に保管する場合は、そのディレクトリを `--manifest-root DIR` で指定します（複数指定可）。
 両方のHostが同時に動いている必要はありません。次に照合します。
 
 ```bash
