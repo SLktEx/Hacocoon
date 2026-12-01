@@ -29,7 +29,7 @@ class BootGuardTests(unittest.TestCase):
         self.state = self.root / '.hacocoon-boot-guard'
 
     def run_guard(self, identity=OLD, initialize=False, available=False):
-        guard.Guard(self.root, identity, uid=os.getuid(), available=lambda _: available).run(initialize, root_fd=self.fd)
+        return guard.Guard(self.root, identity, uid=os.getuid(), available=lambda _: available).run(initialize, root_fd=self.fd)
 
     def record(self, network='haco-host0', content=None):
         directory = self.root / 'networks' / network
@@ -49,7 +49,8 @@ class BootGuardTests(unittest.TestCase):
         config = path.parent / 'dnsmasq.raw'
         config.write_text('preserve network configuration')
         with patch.object(os, 'kill', side_effect=AssertionError('must never signal')):
-            self.run_guard(NEW)
+            transition = self.run_guard(NEW)
+        self.assertEqual(transition, {'previous': OLD, 'current': NEW, 'dnsmasq': 'archived'})
         self.assertFalse(path.exists())
         self.assertEqual(config.read_text(), 'preserve network configuration')
         archives = list(self.state.glob('retired-*/networks/haco-host0/dnsmasq.pid'))
@@ -60,9 +61,20 @@ class BootGuardTests(unittest.TestCase):
         self.run_guard()
         path = self.record()
         inode = path.stat().st_ino
-        self.run_guard(available=True)
+        self.assertIsNone(self.run_guard(available=True))
         self.assertEqual(path.stat().st_ino, inode)
         self.assertEqual(list(self.state.glob('retired-*')), [])
+
+    def test_namespace_restart_with_no_remaining_dnsmasq_record(self):
+        self.assertIsNone(self.run_guard())
+        path = self.record()
+        # Simulate provider-owned removal on normal network shutdown.
+        path.unlink()
+        transition = self.run_guard(NEW)
+        self.assertEqual(transition, {'previous': OLD, 'current': NEW, 'dnsmasq': 'absent'})
+        self.assertEqual(self.marker(), NEW)
+        self.assertEqual(list(self.state.glob('retired-*')), [])
+        self.assertIsNone(self.run_guard(NEW, available=True))
 
     def test_native_reboot_with_reused_namespace_numbers(self):
         self.run_guard()
