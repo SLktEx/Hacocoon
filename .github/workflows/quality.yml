@@ -39,23 +39,6 @@ jobs:
           go-version: 1.27.x
           check-latest: true
           cache: false
-      - name: Measure the public main baseline for this coverage change
-        shell: bash
-        run: |
-          set -euo pipefail
-          api=https://sonarcloud.io/api/measures
-          metrics=new_coverage,new_lines_to_cover,new_uncovered_lines
-          curl -fsSG --retry 2 "$api/component" --data-urlencode component=SLktEx_Hacocoon \
-            --data-urlencode branch=main --data-urlencode "metricKeys=$metrics" |
-            jq -c '.component | {path:.key,measures}'
-          for page in 1 2; do
-            curl -fsSG --retry 2 "$api/component_tree" --data-urlencode component=SLktEx_Hacocoon \
-              --data-urlencode branch=main --data-urlencode qualifiers=FIL --data-urlencode "metricKeys=$metrics" \
-              --data-urlencode s=metricPeriod --data-urlencode metricSort=new_uncovered_lines \
-              --data-urlencode metricPeriodSort=1 --data-urlencode metricSortFilter=withMeasuresOnly \
-              --data-urlencode asc=false --data-urlencode ps=500 --data-urlencode "p=$page" |
-              jq -c '.paging, (.components[] | {path,measures})'
-          done
       - name: Lint changed code
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -102,25 +85,18 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  coverage:
-    needs: [windows-coverage]
+  linux-coverage:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: 1.27.x
           check-latest: true
           cache: false
-      - name: Download Windows coverage
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: go-coverage-windows
-          path: .
       - name: Test with coverage
         shell: bash
         run: |
@@ -137,10 +113,110 @@ jobs:
           GOFLAGS=-cover bash test/e2e/orchestrator.sh
           go tool covdata textfmt -i="$GOCOVERDIR" -o=coverage_cli.out
           test -s coverage_cli.out
+      - name: Publish Linux unit and CLI coverage
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: go-coverage-linux
+          path: |
+            coverage.out
+            coverage_cli.out
+          if-no-files-found: error
+          retention-days: 1
+
+  incus-coverage:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 65
+    env:
+      HACO_CI_RUNNER_ENVIRONMENT: github-hosted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: 1.27.x
+          check-latest: true
+          cache: false
+      - name: Prepare real Incus substrate
+        run: |
+          printf 'INCUS_CONF=%s/haco-incus-client\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'HACO_CI_INCUS_CONF=%s/haco-incus-client\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir -m 0700 "$RUNNER_TEMP/incus-coverage"
+          printf 'GOCOVERDIR=%s/incus-coverage\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          bash tools/ci-incus-core.sh setup
+      - name: Measure real Incus egress and workspace lifecycle
+        run: |
+          for scenario in egress test; do
+            GOFLAGS="-covermode=atomic -coverpkg=./... -coverprofile=$RUNNER_TEMP/$scenario.cover" \
+              bash tools/ci-incus-core.sh "$scenario"
+          done
+      - name: Build pinned OCI fixtures
+        run: bash tools/ci-incus-storage-scenarios.sh prepare-oci
+      - name: Exercise real Btrfs storage through the ordinary CLI and controller
+        env:
+          GOFLAGS: -cover -covermode=atomic
+        run: |
+          bash tools/ci-incus-storage-cli.sh setup
+          bash tools/ci-incus-storage-cli.sh test
+      - name: Exercise snapshot, transfer, recovery and maintenance
+        env:
+          GOFLAGS: -cover -covermode=atomic
+        run: |
+          for scenario in snapshots transfer recovery maintenance; do
+            bash tools/ci-incus-storage-scenarios.sh "$scenario"
+          done
+      - name: Export measured Go coverage
+        run: |
+          # The native tests and the ordinary CLI run as different users.
+          sudo "$(command -v go)" tool covdata textfmt -i="$GOCOVERDIR" -o=/dev/stdout > "$RUNNER_TEMP/storage.cover"
+          awk 'NR == 1 { print } FNR > 1 { hits[$1 " " $2] += $3 } END { for (block in hits) print block, hits[block] }' \
+            "$RUNNER_TEMP/storage.cover" "$RUNNER_TEMP/egress.cover" "$RUNNER_TEMP/test.cover" > coverage_incus.out
+          test -s coverage_incus.out
+      - name: Publish Incus coverage
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: go-coverage-incus
+          path: coverage_incus.out
+          if-no-files-found: error
+          retention-days: 1
+      - name: Capture storage diagnostics
+        if: failure()
+        run: |
+          bash tools/ci-incus-storage-cli.sh diagnostics
+          bash tools/ci-incus-core.sh diagnostics
+      - name: Clean up storage resources
+        if: always()
+        run: bash tools/ci-incus-storage-cli.sh cleanup
+      - name: Clean up Incus substrate
+        if: always()
+        run: bash tools/ci-incus-core.sh cleanup
+
+  coverage:
+    needs: [linux-coverage, windows-coverage, incus-coverage]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: 1.27.x
+          check-latest: true
+          cache: false
+      - name: Download measured coverage profiles from this run
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: go-coverage-*
+          path: measured-coverage
+          merge-multiple: true
       - name: Summarize coverage
+        working-directory: measured-coverage
         shell: bash
         run: |
           set -euo pipefail
+          for profile in coverage.out coverage_cli.out coverage_windows.out coverage_incus.out; do test -s "$profile"; done
           go tool cover -func=coverage.out | tee coverage.txt
           total="$(tail -n 1 coverage.txt)"
           windows_total="$(go tool cover -func=coverage_windows.out | tail -n 1)"
