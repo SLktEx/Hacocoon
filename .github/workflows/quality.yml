@@ -144,12 +144,10 @@ jobs:
           mkdir -m 0700 "$RUNNER_TEMP/incus-coverage"
           printf 'GOCOVERDIR=%s/incus-coverage\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           bash tools/ci-incus-core.sh setup
-      - name: Measure real Incus egress and workspace lifecycle
+      - name: Measure real Incus egress
         run: |
-          for scenario in egress test; do
-            GOFLAGS="-covermode=atomic -coverpkg=./... -coverprofile=$RUNNER_TEMP/$scenario.cover" \
-              bash tools/ci-incus-core.sh "$scenario"
-          done
+          GOFLAGS="-covermode=atomic -coverpkg=./... -coverprofile=$RUNNER_TEMP/egress.cover" \
+            bash tools/ci-incus-core.sh egress
       - name: Build pinned OCI fixtures
         run: bash tools/ci-incus-storage-scenarios.sh prepare-oci
       - name: Exercise real Btrfs storage through the ordinary CLI and controller
@@ -170,7 +168,7 @@ jobs:
           # The native tests and the ordinary CLI run as different users.
           sudo "$(command -v go)" tool covdata textfmt -i="$GOCOVERDIR" -o=/dev/stdout > "$RUNNER_TEMP/storage.cover"
           awk 'NR == 1 { print } FNR > 1 { hits[$1 " " $2] += $3 } END { for (block in hits) print block, hits[block] }' \
-            "$RUNNER_TEMP/storage.cover" "$RUNNER_TEMP/egress.cover" "$RUNNER_TEMP/test.cover" > coverage_incus.out
+            "$RUNNER_TEMP/storage.cover" "$RUNNER_TEMP/egress.cover" > coverage_incus.out
           test -s coverage_incus.out
       - name: Publish Incus coverage
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -191,8 +189,47 @@ jobs:
         if: always()
         run: bash tools/ci-incus-core.sh cleanup
 
+  incus-host-coverage:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      HACO_CI_RUNNER_ENVIRONMENT: github-hosted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: 1.27.x
+          check-latest: true
+          cache: false
+      - name: Prepare real Incus for the ordinary workspace owner
+        run: bash tools/ci-incus-core.sh setup
+      - name: Measure the normal Host setup, restart and Environment lifecycle
+        run: |
+          export GOCOVERDIR="$RUNNER_TEMP/host-coverage"
+          mkdir -m 0700 "$GOCOVERDIR"
+          GOFLAGS="-cover -covermode=atomic -coverpkg=./... -coverprofile=$RUNNER_TEMP/lifecycle.cover" \
+            bash tools/ci-incus.sh core
+          go tool covdata textfmt -i="$GOCOVERDIR" -o="$RUNNER_TEMP/host.cover"
+          awk 'NR == 1 { print } FNR > 1 { hits[$1 " " $2] += $3 } END { for (block in hits) print block, hits[block] }' \
+            "$RUNNER_TEMP/host.cover" "$RUNNER_TEMP/lifecycle.cover" > coverage_incus_host.out
+      - name: Publish Host journey coverage
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: go-coverage-incus-host
+          path: coverage_incus_host.out
+          if-no-files-found: error
+          retention-days: 1
+      - name: Delete CI-owned Incus projects
+        if: always()
+        run: bash tools/ci-incus-project-cleanup.sh
+      - name: Clean up Incus substrate
+        if: always()
+        run: bash tools/ci-incus.sh cleanup-core
+
   coverage:
-    needs: [linux-coverage, windows-coverage, incus-coverage]
+    needs: [linux-coverage, windows-coverage, incus-coverage, incus-host-coverage]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:

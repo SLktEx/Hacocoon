@@ -186,3 +186,68 @@ func TestForwardPreservesUDPProtocol(t *testing.T) {
 		t.Fatal(runtime.forwardReq)
 	}
 }
+
+type registeredInstanceStore struct {
+	fakeStore
+	instance    string
+	errInstance error
+}
+
+func (s registeredInstanceStore) EnvironmentInstance(context.Context, core.Environment) (string, error) {
+	return s.instance, s.errInstance
+}
+
+type migratingRuntime struct {
+	fakeRuntime
+	migrated     string
+	migrationErr error
+}
+
+func (r *migratingRuntime) MigrateSSHAccess(_ context.Context, ref string) error {
+	r.migrated = ref
+	return r.migrationErr
+}
+
+func TestListingAndRequestingSSHUseTheSameCurrentInstance(t *testing.T) {
+	ctx := context.Background()
+	env := core.Environment{Name: "demo", RuntimeRef: "haco-demo", Workspace: core.Workspace{ID: "work"}, AccessMode: core.WorkspaceReadWrite}
+	store := registeredInstanceStore{fakeStore: fakeStore{environment: env}, instance: "env-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	grant := core.ClientConnection{ID: "ssh-one", Kind: "ssh", TargetPort: 22}
+	r := &migratingRuntime{fakeRuntime: fakeRuntime{connection: grant, connections: []core.ClientConnection{grant, {ID: "legacy", Kind: "ssh", Port: 2222}, {ID: "tcp-one", Kind: "tcp"}}}}
+	s := NewWithLifecycle(r, store, &streamLifecycleFixture{})
+	created, err := s.SSH(ctx, "demo", core.SSHAccessRequest{PublicKey: validEd25519Key})
+	if err != nil || r.migrated != env.RuntimeRef || r.sshRef != env.RuntimeRef {
+		t.Fatalf("grant migration %q, prepare %q: %v", r.migrated, r.sshRef, err)
+	}
+	list, err := s.Connections(ctx, "demo")
+	want := core.StreamTarget{Environment: env.Name, Instance: store.instance, Workspace: env.Workspace.ID, AccessMode: env.AccessMode, Service: "ssh", Grant: grant.ID}
+	if err != nil || len(list) != 3 || created.Target == nil || *created.Target != want || list[0].Target == nil || *list[0].Target != want || list[1].Target != nil || list[2].Target != nil {
+		t.Fatalf("listed grants %+v, created target %+v: %v", list, created.Target, err)
+	}
+	r.migrationErr = core.ErrRecoveryRequired
+	r.sshRef = ""
+	if c, err := s.SSH(ctx, "demo", core.SSHAccessRequest{PublicKey: validEd25519Key}); !errors.Is(err, core.ErrRecoveryRequired) || c.Target != nil || r.sshRef != "" {
+		t.Fatalf("issued grant after failed migration: %+v, %v", c, err)
+	}
+	store.errInstance = core.ErrNotFound
+	if list, err := NewWithLifecycle(r, store, &streamLifecycleFixture{}).Connections(ctx, "demo"); !errors.Is(err, core.ErrNotFound) || len(list) != 0 {
+		t.Fatalf("listed unusable targets: %+v, %v", list, err)
+	}
+	if list, err := NewWithLifecycle(r, store.fakeStore, &streamLifecycleFixture{}).Connections(ctx, "demo"); !errors.Is(err, core.ErrUnsupported) || len(list) != 0 {
+		t.Fatalf("listed grants without instance identity: %+v, %v", list, err)
+	}
+}
+
+func TestMissingEnvironmentCannotCreateOrRemoveClientAccess(t *testing.T) {
+	ctx := context.Background()
+	service := New(&fakeRuntime{}, fakeStore{err: core.ErrNotFound})
+	_, status := service.Status(ctx, "absent")
+	_, list := service.Connections(ctx, "absent")
+	_, forward := service.Forward(ctx, "absent", core.LocalPortRequest{TargetPort: 22})
+	_, ssh := service.SSH(ctx, "absent", core.SSHAccessRequest{PublicKey: validEd25519Key})
+	for _, err := range []error{status, list, forward, ssh, service.Unforward(ctx, "absent", "ssh-one")} {
+		if !errors.Is(err, core.ErrNotFound) {
+			t.Fatalf("lost absence of environment: %v", err)
+		}
+	}
+}

@@ -18,12 +18,6 @@ import (
 // The ABI follows Microsoft's NotificationActivationCallback.h. COM provides
 // native activation and input marshalling; URI/argv entry points cannot submit
 // these answers. The presentation layer additionally checks a private page nonce.
-type nativeActivation struct {
-	argument string
-	inputs   map[string]string
-	done     chan error
-}
-
 // Private read-only acknowledgement: an absent request is different from a
 // failed display or unavailable controller. Neither status authorizes an answer.
 const eNoLongerPending uintptr = 0x80040201

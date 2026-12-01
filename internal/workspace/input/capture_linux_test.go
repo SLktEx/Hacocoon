@@ -5,6 +5,7 @@ package workspaceinput
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -178,5 +179,64 @@ func TestCaptureRefusesExternalGitObjectsAndSpecialFiles(t *testing.T) {
 				t.Fatal("unsafe input accepted")
 			}
 		})
+	}
+}
+
+func TestCaptureRefusesIncompleteGitStateWithoutReturningAnArchive(t *testing.T) {
+	for _, tc := range []struct{ name, path, contents string }{
+		{"unavailable-object-format", ".git/config", "[extensions]\nobjectFormat = sha256\n"},
+		{"sparse-worktree", ".git/info/sparse-checkout", "/*\n"},
+		{"partial-clone", ".git/objects/pack/incomplete.promisor", ""},
+		{"nested-worktree", "sub/.git", "gitdir: not-an-independent-tree"},
+		{"invalid-ref", ".git/HEAD", "ref: refs/heads/invalid..branch\n"},
+		{"truncated-detached-head", ".git/HEAD", "123abc\n"},
+		{"invalid-detached-head", ".git/HEAD", strings.Repeat("z", 40) + "\n"},
+		{"oversized-head", ".git/HEAD", strings.Repeat("0", 4097)},
+		{"unusable-shared-index", ".git/sharedindex.not-a-digest", "index"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := checkoutFixture(t)
+			path := filepath.Join(src, tc.path)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tc.contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			archive, err := Capture(context.Background(), src, "sample")
+			if archive != nil {
+				_ = archive.Close()
+				t.Fatal("returned a partial archive")
+			}
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("incomplete repository accepted: %v", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != tc.contents {
+				t.Fatalf("source changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestCaptureDetachedHEADAndCancellation(t *testing.T) {
+	dir := checkoutFixture(t)
+	gitFixture(t, dir, "checkout", "--detach", "HEAD")
+	sourceHEAD := gitFixture(t, dir, "rev-parse", "HEAD")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if f, err := Capture(ctx, dir, "repo"); f != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled capture returned archive=%v error=%v", f != nil, err)
+	}
+	archive, err := Capture(context.Background(), dir, "repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = archive.Close() }()
+	target := extractFixture(t, archive)
+	if got := gitFixture(t, target, "rev-parse", "HEAD"); got != sourceHEAD {
+		t.Fatalf("restored HEAD=%q, want %q", got, sourceHEAD)
+	}
+	if got := gitFixture(t, target, "branch", "--show-current"); strings.TrimSpace(got) != "" {
+		t.Fatal("detached checkout acquired a branch")
 	}
 }

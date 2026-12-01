@@ -64,10 +64,17 @@ trap cleanup EXIT
 mkdir -p "$workspace"
 printf 'from-host\n' > "$workspace/host.txt"
 
-go build -o "$haco" ./cmd/haco
-go build -o "$haco_host" ./cmd/haco-host
+# The controller installs its sibling clients in the trusted Host. Keep these
+# payloads usable with the clean guest environment and measure the processes
+# that run in the physical runner's GOCOVERDIR.
+go build -cover=false -o "$root/" ./cmd/haco ./cmd/haco-host ./cmd/haco-notify
+if [[ -n "${GOCOVERDIR:-}" ]]; then
+  mkdir "$root/measured"
+  go build -cover -o "$root/measured/" ./cmd/haco ./cmd/haco-host
+  haco="$root/measured/haco"
+  haco_host="$root/measured/haco-host"
+fi
 go build -o "$controller" ./cmd/haco-controller
-go build -o "$root/haco-notify" ./cmd/haco-notify
 
 # Product help and argument validation must work before runtime/controller state
 # is initialized, without delegating to the legacy CLI.
@@ -169,13 +176,13 @@ host_notify_digest="$(incus exec "$trusted_host_ref" --project hacocoon -- sha25
 }
 
 
-local_product_digest="$(sha256sum "$haco" | awk '{print $1}')"
+local_product_digest="$(sha256sum "$root/haco" | awk '{print $1}')"
 guest_product_digest="$(incus exec "$trusted_host_ref" --project hacocoon -- sha256sum "$trusted_product_haco" | awk '{print $1}')"
 [[ "$local_product_digest" == "$guest_product_digest" ]] || {
   echo "trusted haco-host product haco digest mismatch" >&2
   exit 1
 }
-local_client_digest="$(sha256sum "$haco_host" | awk '{print $1}')"
+local_client_digest="$(sha256sum "$root/haco-host" | awk '{print $1}')"
 guest_client_digest="$(incus exec "$trusted_host_ref" --project hacocoon -- sha256sum "$trusted_client" | awk '{print $1}')"
 [[ "$local_client_digest" == "$guest_client_digest" ]] || {
   echo "trusted haco-host client digest mismatch" >&2

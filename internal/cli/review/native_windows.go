@@ -7,7 +7,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/SLktEx/Hacocoon/internal/client/review"
@@ -136,72 +135,14 @@ func nativeReview(c configuration, own, id string) (resultErr error) {
 		return err
 	}
 	stage = "events"
-	type completion struct {
-		job   *desktopreview.ToastSubmission
-		reply desktopreview.Reply
-		err   error
-	}
-	completed := make(chan completion, 16)
-	var workers sync.WaitGroup
-	defer func() { cancel(); workers.Wait() }()
-	active := 0
 	refresh := time.NewTicker(3 * time.Second)
 	defer refresh.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case event := <-events:
-			if event.done != nil {
-				opening, done := context.WithTimeout(ctx, 8*time.Second)
-				err := manager.Review(opening, strings.TrimPrefix(event.argument, "open:"))
-				done()
-				event.done <- err
-				// A missing/expired request is a normal refusal, not a broken session.
-				continue
-			}
-			if event.argument == "refresh" {
-				continue
-			}
-			job, err := manager.Activate(ctx, event.argument, event.inputs)
-			if errors.Is(err, desktopreview.ErrInvalid) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if job == nil {
-				continue
-			}
-			if active >= 16 {
-				return errors.New("native answer capacity reached")
-			}
-			active++
-			workers.Add(1)
-			go func(job *desktopreview.ToastSubmission) {
-				defer workers.Done()
-				decisionCtx, done := context.WithTimeout(ctx, 5*time.Minute)
-				defer done()
-				var reply desktopreview.Reply
-				decisionPeer, err := startReadyReviewPeer(decisionCtx, decisionCtx, plan, own, c.Distribution)
-				if err == nil {
-					reply, err = job.Run(decisionCtx, decisionPeer)
-					err = errors.Join(err, decisionPeer.Close())
-				}
-				completed <- completion{job, reply, err}
-			}(job)
-		case result := <-completed:
-			active--
-			if err := manager.Complete(ctx, result.job, result.reply, result.err); err != nil {
-				return err
-			}
-		case <-refresh.C:
-			reading, done := context.WithTimeout(ctx, 8*time.Second)
-			err := manager.Refresh(reading)
-			done()
-			if err != nil {
-				return err
-			}
+	return serveNativeEvents(ctx, manager, events, refresh.C, func(ctx context.Context, job *desktopreview.ToastSubmission) (desktopreview.Reply, error) {
+		peer, err := startReadyReviewPeer(ctx, ctx, plan, own, c.Distribution)
+		if err != nil {
+			return desktopreview.Reply{}, err
 		}
-	}
+		reply, err := job.Run(ctx, peer)
+		return reply, errors.Join(err, peer.Close())
+	})
 }
