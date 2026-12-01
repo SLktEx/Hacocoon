@@ -14,7 +14,9 @@ The only runtime argument is the prepared operation GUID. The interactive user
 token runs at the least privilege setting. The task has no triggers, credentials,
 restart policy or queued instances. Reinstall verifies the existing principal,
 user-only/system ACL, action and settings. A conflicting task requires inspection.
-An interrupted install can rerun the normal installer to complete enrollment.
+An unavailable task produces an installer warning after the disk binding succeeds.
+In a restricted Job, reclamation checks the action before persisting an operation.
+Rerunning the normal installer can complete the optional task enrollment.
 
 The launcher selects this owner only when the immediate Job reports both forms
 of breakaway disabled. Otherwise it keeps the existing detached launch. It makes

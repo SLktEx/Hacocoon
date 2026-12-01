@@ -15,6 +15,7 @@ import (
 
 	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/host"
+	"golang.org/x/sys/unix"
 )
 
 func TestExternalAndHostServicesClassifyAddressesBeforeDial(t *testing.T) {
@@ -149,7 +150,7 @@ func TestDevelopmentTCPBindsToSelectedLoopbackService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
@@ -166,12 +167,12 @@ func TestDevelopmentTCPBindsToSelectedLoopbackService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	peer, err := listener.AcceptTCP()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer peer.Close()
+	defer func() { _ = peer.Close() }()
 	if err := peer.SetDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
@@ -181,5 +182,140 @@ func TestDevelopmentTCPBindsToSelectedLoopbackService(t *testing.T) {
 	var data [5]byte
 	if _, err = io.ReadFull(peer, data[:]); err != nil || string(data[:]) != "route" {
 		t.Fatal(data, err)
+	}
+}
+
+func TestNetworkSocketWritesReachLoopbackPeer(t *testing.T) {
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		address := netip.AddrPortFrom(netip.MustParseAddr(ip), 0)
+		t.Run("tcp/"+ip, func(t *testing.T) {
+			listener, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(address))
+			checkLoopbackListener(t, err)
+			defer func() { _ = listener.Close() }()
+			deadline := writeLoopbackMarker(t, "tcp", listener.Addr())
+			if err := listener.SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			peer, err := listener.AcceptTCP()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = peer.Close() }()
+			if err := peer.SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			requireLoopbackMarker(t, peer)
+		})
+		t.Run("udp/"+ip, func(t *testing.T) {
+			peer, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(address))
+			checkLoopbackListener(t, err)
+			defer func() { _ = peer.Close() }()
+			deadline := writeLoopbackMarker(t, "udp", peer.LocalAddr())
+			if err := peer.SetReadDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+			requireLoopbackMarker(t, peer)
+		})
+	}
+}
+
+func checkLoopbackListener(t *testing.T, err error) {
+	t.Helper()
+	if errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EPERM) {
+		t.Skip("loopback unavailable", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeLoopbackMarker(t *testing.T, protocol string, local net.Addr) time.Time {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	conn, err := dialSocketInCurrentNamespace(ctx, protocol, netip.MustParseAddrPort(local.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "local"); err != nil {
+		t.Fatal(err)
+	}
+	return deadline
+}
+
+func requireLoopbackMarker(t *testing.T, peer io.Reader) {
+	t.Helper()
+	var contents [5]byte
+	if _, err := io.ReadFull(peer, contents[:]); err != nil || string(contents[:]) != "local" {
+		t.Fatal(contents, err)
+	}
+}
+
+func TestNetworkSocketPreservesRefusalAndCancellation(t *testing.T) {
+	// Reserve an ephemeral TCP port without listening, so another process cannot
+	// claim it between fixture setup and the connection attempt.
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if errors.Is(err, syscall.EPERM) {
+		t.Skip("local sockets unavailable", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := unix.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(bound.(*unix.SockaddrInet4).Port))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if conn, err := dialSocketInCurrentNamespace(ctx, "tcp", target); conn != nil || !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Fatal(conn, err)
+	}
+	cancel()
+	if conn, err := dialSocketInCurrentNamespace(ctx, "udp", target); conn != nil || !errors.Is(err, context.Canceled) {
+		t.Fatal(conn, err)
+	}
+}
+
+func TestEnvironmentDialRequiresCurrentProviderIdentityAndLivePID(t *testing.T) {
+	const instance = "env-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, tc := range []struct {
+		name, identity, state string
+		want                  error
+		calls                 int
+	}{
+		{"changed creation", "env-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "", core.ErrCapabilityStale, 1},
+		{"stopped", instance, `{"pid":2,"status":"Stopped"}`, core.ErrCapabilityStale, 2},
+		{"missing process", instance, `{"pid":2147483647,"status":"Running"}`, core.ErrCapabilityStale, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeRunner{run: func(_ context.Context, i int, command string, args []string) (host.Result, error) {
+				if command != "incus" {
+					t.Fatal(command)
+				}
+				switch args[0] {
+				case "config":
+					return host.Result{Stdout: tc.identity}, nil
+				case "query":
+					return host.Result{Stdout: tc.state}, nil
+				default:
+					t.Fatal(i, args)
+					return host.Result{}, nil
+				}
+			}}
+			conn, err := New(runner).DialEnvironmentTCP(context.Background(), "haco-demo", instance, "127.0.0.1", 80)
+			if conn != nil || !errors.Is(err, tc.want) || len(runner.calls) != tc.calls {
+				t.Fatal(conn, err, runner.calls)
+			}
+		})
 	}
 }

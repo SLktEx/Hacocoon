@@ -6,6 +6,7 @@ package wslcli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,7 +28,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, enroll fu
 		fmt.Fprintln(stderr, "Invalid logging configuration.")
 		return 2
 	}
-	if err := enroll(ctx, args[1]); err != nil {
+	if err := enroll(ctx, args[1]); errors.Is(err, wslreclaim.ErrWorkerTaskEnrollment) {
+		logger.Warn("Windows reclamation task unavailable; rerun the installer to enable reclamation in restricted sessions", "component", "host", "operation", "enroll_wsl_task", "error", err)
+	} else if err != nil {
 		logger.Error("Windows installation enrollment failed", "component", "host", "operation", "enroll_wsl", "error", err)
 		return 1
 	}

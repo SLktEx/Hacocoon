@@ -12,19 +12,6 @@ import (
 )
 
 func (r *Runtime) ExecEnvironmentStream(ctx context.Context, ref string, request core.ProcessRequest, stdin io.Reader, stdout, stderr io.Writer) (core.ExecutionResult, error) {
-	// The host package installs the client in a root-managed directory.
-	// Resolve alternate package locations without consulting the caller's PATH.
-	program := "/usr/bin/incus"
-	for _, candidate := range []string{program, "/opt/incus/bin/incus", "/usr/local/bin/incus"} {
-		if _, err := exec.LookPath(candidate); err == nil {
-			program = candidate
-			break
-		}
-	}
-	return r.execEnvironmentStream(ctx, ref, request, stdin, stdout, stderr, program)
-}
-
-func (r *Runtime) execEnvironmentStream(ctx context.Context, ref string, request core.ProcessRequest, stdin io.Reader, stdout, stderr io.Writer, program string) (core.ExecutionResult, error) {
 	if r == nil || stdin == nil || stdout == nil || stderr == nil {
 		return core.ExecutionResult{}, core.ErrInvalidArgument
 	}
@@ -55,6 +42,10 @@ func (r *Runtime) execEnvironmentStream(ctx context.Context, ref string, request
 	}
 	separator := len(args) - len(request.Argv) - 1
 	args = append(append(append([]string(nil), args[:separator]...), options...), args[separator:]...)
+	program, err := incusProcessExecutable()
+	if err != nil {
+		return core.ExecutionResult{ExitCode: -1}, err
+	}
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 5 * time.Second

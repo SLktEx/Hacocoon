@@ -10,12 +10,101 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
+
+// Task Scheduler starts this test binary with the same fixed argument contract
+// as the installed helper. The fixture acknowledges readiness only: it has no
+// WSL registration, disk binding or continuation implementation.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "_scheduled-continue" {
+		if len(os.Args) != 4 {
+			os.Exit(2)
+		}
+		_, op, err := preparedIDs(os.Args[2], os.Args[3])
+		if err != nil {
+			os.Exit(2)
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			os.Exit(1)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = runScheduledWorker(ctx, op, exe, func(ready func() error) error { return ready() })
+		cancel()
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestEnrolledSchedulerRoundTrip(t *testing.T) {
+	reg, err := windows.GenerateGUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := windows.GenerateGUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	if err := invokeWorkerTask(ctx, reg, windows.GUID{}, exe, taskVerify); !errors.Is(err, errWorkerTaskMissing) {
+		t.Fatal("fresh fixture task identity was not absent", err)
+	}
+	// Only delete the uniquely generated task after proving that its
+	// principal, ACL and exact action still belong to this test binary.
+	t.Cleanup(func() {
+		cleanup, done := context.WithTimeout(context.Background(), 20*time.Second)
+		defer done()
+		err := invokeWorkerTask(cleanup, reg, windows.GUID{}, exe, taskVerify)
+		if errors.Is(err, errWorkerTaskMissing) {
+			return
+		}
+		if err != nil {
+			t.Error("cannot verify fixture task for cleanup", err)
+			return
+		}
+		user, err := windows.GetCurrentProcessToken().GetTokenUser()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		system, err := windows.GetSystemDirectory()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		id := strings.NewReplacer("{", "", "}", "", "-", "").Replace(reg.String())
+		name := "Hacocoon-Reclamation-" + user.User.Sid.String() + "-" + id
+		if err := exec.CommandContext(cleanup, filepath.Join(system, "schtasks.exe"), "/Delete", "/TN", name, "/F").Run(); err != nil {
+			t.Error("remove owned scheduler fixture", err)
+		}
+	})
+	for _, mode := range []workerTaskMode{taskEnroll, taskEnroll, taskVerify} {
+		if err := invokeWorkerTask(ctx, reg, windows.GUID{}, exe, mode); err != nil {
+			t.Fatalf("%s owned fixture: %v", mode, err)
+		}
+	}
+	if err := invokeWorkerTask(ctx, reg, windows.GUID{}, exe+".foreign", taskVerify); err == nil {
+		t.Fatal("verified a task naming a different executable")
+	}
+	pid, err := launchScheduledWorker(ctx, reg, op, exe, workerTask)
+	if err != nil || pid <= 0 || pid == os.Getpid() {
+		t.Fatal("expected a distinct scheduler-owned worker", pid, err)
+	}
+}
 
 func TestScheduledReadinessRequiresOwnedPipeAndExactFrame(t *testing.T) {
 	exe, err := os.Executable()
@@ -188,7 +277,7 @@ func TestScheduledWorkerRefusesInvalidAndUninstalledCallers(t *testing.T) {
 	if err := ExecuteScheduledWorker(context.Background(), id.String(), id.String()); err == nil {
 		t.Fatal("non-installed executable accepted")
 	}
-	if err := enrollWorkerTask(context.Background(), id); err == nil {
+	if err := installedWorkerTask(context.Background(), id, taskEnroll); err == nil {
 		t.Fatal("enrollment from non-installed executable accepted")
 	}
 }

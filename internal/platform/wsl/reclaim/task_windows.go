@@ -52,18 +52,37 @@ func pinInstalledWorker(registration windows.GUID) (*pinnedFile, error) {
 	return pinLocalFile(exe, ".exe", false)
 }
 
-func enrollWorkerTask(ctx context.Context, registration windows.GUID) (err error) {
+type workerTaskMode string
+
+const (
+	taskEnroll   workerTaskMode = "enroll"
+	taskVerify   workerTaskMode = "verify"
+	taskDispatch workerTaskMode = "dispatch"
+)
+
+func installedWorkerTask(ctx context.Context, registration windows.GUID, mode workerTaskMode) (err error) {
 	pin, err := pinInstalledWorker(registration)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, pin.Close()) }()
-	return workerTask(ctx, registration, windows.GUID{}, pin.path)
+	return invokeWorkerTask(ctx, registration, windows.GUID{}, pin.path, mode)
 }
+
+// ErrWorkerTaskEnrollment reports only the optional native owner. The exact disk
+// binding was successfully enrolled before this error can reach the installer.
+var ErrWorkerTaskEnrollment = errors.New("reclamation task enrollment unavailable")
 
 var errWorkerTaskMissing = errors.New("installed reclamation task is unavailable")
 
 func workerTask(ctx context.Context, registration, operation windows.GUID, exe string) error {
+	if operation == (windows.GUID{}) {
+		return errors.New("worker dispatch requires an exact operation")
+	}
+	return invokeWorkerTask(ctx, registration, operation, exe, taskDispatch)
+}
+
+func invokeWorkerTask(ctx context.Context, registration, operation windows.GUID, exe string, mode workerTaskMode) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	system, err := windows.GetSystemDirectory()
@@ -90,7 +109,7 @@ func workerTask(ctx context.Context, registration, operation windows.GUID, exe s
 		"SystemRoot=" + root, "WINDIR=" + root, "USERPROFILE=" + profile, "LOCALAPPDATA=" + local,
 		"TEMP=" + filepath.Join(local, "Temp"), "TMP=" + filepath.Join(local, "Temp"),
 		"PATH=" + system, "PSModulePath=" + filepath.Join(shellDir, "Modules"),
-		"HACO_TASK_HELPER=" + exe, "HACO_TASK_REGISTRATION=" + registration.String(),
+		"HACO_TASK_HELPER=" + exe, "HACO_TASK_REGISTRATION=" + registration.String(), "HACO_TASK_MODE=" + string(mode),
 	}
 	if operation != (windows.GUID{}) {
 		cmd.Env = append(cmd.Env, "HACO_TASK_OPERATION="+operation.String())

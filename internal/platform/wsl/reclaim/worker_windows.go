@@ -42,6 +42,13 @@ func PrepareWorker(ctx context.Context, registrationID string) (PreparedStatus, 
 	if err != nil {
 		return PreparedStatus{}, targetStage("registration", err)
 	}
+	// Check the required installer-owned action before creating pending evidence.
+	// Launch checks it again and will never register or substitute a task.
+	if requiresScheduledWorker() {
+		if err := installedWorkerTask(ctx, r.ID, taskVerify); err != nil {
+			return PreparedStatus{}, targetStage("enrollment", err)
+		}
+	}
 	intent, err := r.prepareContinuationVersion(ctx, 2)
 	if err != nil {
 		return PreparedStatus{}, err

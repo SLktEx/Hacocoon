@@ -7,7 +7,9 @@ $name = 'Hacocoon-Reclamation-' + $sid + '-' + $reg.ToString('N')
 $arguments = '_scheduled-continue ' + $reg.ToString('B') + ' $(Arg0)'
 $system = [Environment]::SystemDirectory
 [Console]::WriteLine('connect')
-$service = New-Object -ComObject 'Schedule.Service'
+# CLR activation uses the registered local COM class directly. Loading the
+# PowerShell utility module for New-Object can exceed the dispatch deadline.
+$service = [Activator]::CreateInstance([Type]::GetTypeFromProgID('Schedule.Service', $true))
 $service.Connect()
 $folder = $service.GetFolder('\')
 [Console]::WriteLine('lookup')
@@ -17,9 +19,10 @@ try {
 } catch {
     if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
 }
-$install = [string]::IsNullOrEmpty($env:HACO_TASK_OPERATION)
+$mode = $env:HACO_TASK_MODE
+if ($mode -cnotin @('enroll', 'verify', 'dispatch')) { throw 'Unknown worker task operation.' }
 if ($null -eq $task) {
-    if (!$install) { [Console]::WriteLine('missing'); exit 11 }
+    if ($mode -cne 'enroll') { [Console]::WriteLine('missing'); exit 11 }
     [Console]::WriteLine('registration')
     $definition = $service.NewTask(0)
     $definition.Principal.UserId = $sid
@@ -65,7 +68,7 @@ if ($userId -ine $sid -or $principal.LogonType -ne 3 -or $principal.RunLevel -ne
 $action = $definition.Actions.Item(1)
 if ($action.Type -ne 0 -or $action.Path -ine $env:HACO_TASK_HELPER -or
     $action.Arguments -cne $arguments -or $action.WorkingDirectory -ine $system) { throw 'Reclamation task action differs.' }
-if (!$install) {
+if ($mode -ceq 'dispatch') {
     [Console]::WriteLine('dispatch')
     $operation = [guid]::ParseExact($env:HACO_TASK_OPERATION, 'B')
     if ($operation -eq [guid]::Empty) { throw 'Missing prepared operation.' }

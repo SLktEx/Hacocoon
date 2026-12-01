@@ -97,12 +97,29 @@ func notifyCommandFixture(t *testing.T) (*notifyCommandController, string, strin
 	return state, home, capture
 }
 
+func TestMainReportsUnknownCommand(t *testing.T) {
+	if os.Getenv("HACO_NOTIFY_MAIN_TEST") == "1" {
+		os.Args = []string{"haco-notify", "unknown"}
+		Main()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainReportsUnknownCommand$")
+	cmd.Env = append(os.Environ(), "HACO_NOTIFY_MAIN_TEST=1")
+	output, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 ||
+		!strings.Contains(string(output), `haco-notify: unknown command "unknown"`) {
+		t.Fatalf("unexpected command failure: %v, %s", err, output)
+	}
+}
+
 func TestNativeCommandUsesControllerAndPersistsDelivery(t *testing.T) {
 	state, _, capture := notifyCommandFixture(t)
-	original := os.Args
-	os.Args = []string{"haco-notify", "native", "--once"}
-	defer func() { os.Args = original }()
-	Main()
+	if err := fixturePrograms().dispatch(context.Background(), []string{"native", "--once"}); err != nil {
+		t.Fatal(err)
+	}
 	first, err := os.ReadFile(capture)
 	if err != nil {
 		t.Fatal(err)

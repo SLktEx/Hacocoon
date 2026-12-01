@@ -15,6 +15,16 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/storage/reclamation"
 )
 
+func TestOptionalReclamationTaskDoesNotBlockEnrolledInstallation(t *testing.T) {
+	var out, diagnostic bytes.Buffer
+	code := run(context.Background(), []string{"enroll", "{11111111-1111-4111-8111-111111111111}"}, &out, &diagnostic, func(context.Context, string) error {
+		return errors.Join(wslreclaim.ErrWorkerTaskEnrollment, errors.New("task refused"))
+	})
+	if code != 0 || !strings.Contains(out.String(), "Managed WSL enrollment complete") || !strings.Contains(diagnostic.String(), "enroll_wsl_task") {
+		t.Fatal(code, out.String(), diagnostic.String())
+	}
+}
+
 func TestInstallerHelperArgumentsAndFailureBoundary(t *testing.T) {
 	t.Setenv("HACO_LOG_LEVEL", "info")
 	t.Setenv("HACO_LOG_FORMAT", "json")
