@@ -387,48 +387,36 @@ func TestMissingWorkerTaskRefusesDispatch(t *testing.T) {
 
 func TestEnrollmentKeepsBindingAndOptionalOwnerFailuresDistinct(t *testing.T) {
 	failure := errors.New("fixture failure")
-	for _, step := range []string{"success", "binding", "task", "cancel"} {
-		t.Run(step, func(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		bindingErr, taskErr, wantErr error
+		cancel, wantWarning          bool
+		wantCalls                    string
+	}{
+		{"success", nil, nil, nil, false, false, "bind/task"},
+		{"binding", failure, nil, failure, false, false, "bind"},
+		{"task", nil, failure, failure, false, true, "bind/task"},
+		{"canceled", nil, failure, context.Canceled, true, false, "bind/task"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			bound, taskCalls := false, 0
+			var calls []string
 			err := enrollWorkerComponents(ctx, func(context.Context) error {
-				if step == "binding" {
-					return failure
-				}
-				bound = true
-				return nil
+				calls = append(calls, "bind")
+				return tc.bindingErr
 			}, func(context.Context) error {
-				if !bound {
-					t.Fatal("task ran before disk binding")
-				}
-				taskCalls++
-				if step == "cancel" {
+				calls = append(calls, "task")
+				if tc.cancel {
 					cancel()
-					return failure
 				}
-				if step == "task" {
-					return failure
-				}
-				return nil
+				return tc.taskErr
 			})
-			switch step {
-			case "binding":
-				if !errors.Is(err, failure) || errors.Is(err, ErrWorkerTaskEnrollment) || taskCalls != 0 {
-					t.Fatal(err, taskCalls)
-				}
-			case "cancel":
-				if !errors.Is(err, context.Canceled) || errors.Is(err, ErrWorkerTaskEnrollment) {
-					t.Fatal(err)
-				}
-			case "task":
-				if !errors.Is(err, ErrWorkerTaskEnrollment) || !errors.Is(err, failure) {
-					t.Fatal(err)
-				}
-			default:
-				if err != nil || taskCalls != 1 {
-					t.Fatal(err, taskCalls)
-				}
+			if !errors.Is(err, tc.wantErr) || errors.Is(err, ErrWorkerTaskEnrollment) != tc.wantWarning {
+				t.Fatalf("unexpected enrollment error %v (want %v, warning %v)", err, tc.wantErr, tc.wantWarning)
+			}
+			if got := strings.Join(calls, "/"); got != tc.wantCalls {
+				t.Fatalf("enrollment calls %q, want %q", got, tc.wantCalls)
 			}
 		})
 	}
@@ -436,45 +424,48 @@ func TestEnrollmentKeepsBindingAndOptionalOwnerFailuresDistinct(t *testing.T) {
 
 func TestWorkerPreparationVerifiesRequiredOwnerBeforeIntent(t *testing.T) {
 	op := fixtureGUID(t)
-	failure := errors.New("owner unavailable")
+	failure := errors.New("fixture failure")
 	for _, tc := range []struct {
-		name                       string
-		restricted, owner, prepare bool
+		name                 string
+		restricted           bool
+		ownerErr, intentErr  error
+		wantCalls, wantStage string
 	}{
-		{"direct", false, false, true}, {"restricted", true, true, true}, {"missing owner", true, false, false}, {"intent refused", true, true, false},
+		{"direct", false, failure, nil, "prepare", ""},
+		{"restricted", true, nil, nil, "verify/prepare", ""},
+		{"missing owner", true, failure, nil, "verify", "enrollment"},
+		{"intent refused", true, nil, targetStage("intent", failure), "verify/prepare", "intent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			verified, prepared := false, false
+			var calls []string
 			status, err := prepareWorkerIntent(context.Background(), tc.restricted, func(context.Context) error {
-				verified = true
-				if !tc.owner {
-					return failure
-				}
-				return nil
+				calls = append(calls, "verify")
+				return tc.ownerErr
 			}, func(_ context.Context, version int) (operationRecord, error) {
-				if version != 2 || verified != tc.restricted {
-					t.Fatal("changed preparation ordering or operation version", version, verified)
+				calls = append(calls, "prepare")
+				if version != 2 {
+					t.Fatalf("unexpected operation version %d", version)
 				}
-				prepared = true
-				if !tc.prepare {
-					return operationRecord{}, targetStage("intent", failure)
-				}
-				return operationRecord{Operation: op, State: "pending"}, nil
+				return operationRecord{Operation: op, State: "pending"}, tc.intentErr
 			})
-			if tc.prepare {
-				if err != nil || status.Operation != op.String() || status.State != "pending" || !prepared {
-					t.Fatal(status, err)
-				}
-			} else {
-				stage := "intent"
-				if !tc.owner {
-					stage = "enrollment"
-				}
-				if !errors.Is(err, failure) || PreparationFailure(err).Stage != stage || prepared != tc.owner {
-					t.Fatal(err, prepared)
-				}
+			if got := strings.Join(calls, "/"); got != tc.wantCalls {
+				t.Fatalf("preparation calls %q, want %q", got, tc.wantCalls)
 			}
+			checkFixturePreparation(t, status, err, op, failure, tc.wantStage)
 		})
+	}
+}
+
+func checkFixturePreparation(t *testing.T, status PreparedStatus, err error, op windows.GUID, failure error, wantStage string) {
+	t.Helper()
+	if wantStage != "" {
+		if !errors.Is(err, failure) || PreparationFailure(err).Stage != wantStage {
+			t.Fatalf("expected a %s preparation failure, got %v", wantStage, err)
+		}
+		return
+	}
+	if err != nil || status.Operation != op.String() || status.State != "pending" {
+		t.Fatalf("unexpected prepared operation: %+v, %v", status, err)
 	}
 }
 
@@ -496,45 +487,47 @@ func TestScheduledWorkerRefusesInvalidAndUninstalledCallers(t *testing.T) {
 	}
 }
 
+func TestUnrequestedWorkerRefusesContinuation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := runScheduledWorker(ctx, fixtureGUID(t), fixtureExecutable(t), func(func() error) error {
+		t.Fatal("unrequested worker reached registration")
+		return nil
+	})
+	if err == nil {
+		t.Fatal("worker started without an owner")
+	}
+}
+
 func TestWorkerCannotAcknowledgeAfterLauncherLeaves(t *testing.T) {
-	exe := fixtureExecutable(t)
-	for _, step := range []string{"no listener", "launcher closed", "context canceled"} {
-		t.Run(step, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			op := fixtureGUID(t)
-			if step == "no listener" {
-				cancel()
-				err := runScheduledWorker(ctx, op, exe, func(func() error) error {
-					t.Fatal("unrequested worker reached registration")
-					return nil
-				})
-				if err == nil {
-					t.Fatal("worker started without an owner")
-				}
-				return
-			}
-			validated := make(chan struct{})
-			closed := closeFixtureAfterGo(t, ctx, op, validated)
-			called := false
-			err := runScheduledWorker(ctx, op, exe, func(ready func() error) error {
-				called = true
-				close(validated)
-				if err := <-closed; err != nil {
-					return err
-				}
-				if step == "context canceled" {
-					cancel()
-				}
-				return ready()
-			})
-			if !called || err == nil {
-				t.Fatal("continued after losing launcher", called, err)
-			}
-			if step == "context canceled" && !errors.Is(err, context.Canceled) {
-				t.Fatal("wrong cancellation result", err)
-			}
-		})
+	t.Run("launcher closed", func(t *testing.T) { checkLostAcknowledgement(t, false) })
+	t.Run("context canceled", func(t *testing.T) { checkLostAcknowledgement(t, true) })
+}
+
+func checkLostAcknowledgement(t *testing.T, cancelAtReady bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	op := fixtureGUID(t)
+	validated := make(chan struct{})
+	closed := closeFixtureAfterGo(t, ctx, op, validated)
+	called := false
+	err := runScheduledWorker(ctx, op, fixtureExecutable(t), func(ready func() error) error {
+		called = true
+		close(validated)
+		if err := <-closed; err != nil {
+			return err
+		}
+		if cancelAtReady {
+			cancel()
+		}
+		return ready()
+	})
+	if !called || err == nil {
+		t.Fatal("continued after losing launcher", called, err)
+	}
+	if cancelAtReady && !errors.Is(err, context.Canceled) {
+		t.Fatal("wrong cancellation result", err)
 	}
 }
 
