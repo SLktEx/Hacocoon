@@ -293,3 +293,63 @@ func TestExportMetadataResponseIsBounded(t *testing.T) {
 		t.Fatal("unbounded native metadata", err)
 	}
 }
+
+func TestRootfsExportDoesNotPublishWithoutValidStaging(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		want     error
+		connects int
+	}{
+		{"unverified-source", core.ErrInvalidArgument, 0},
+		{"receiver-unavailable", core.ErrRuntimeUnavailable, 1},
+		{"shared-directory", core.ErrInvalidArgument, 1},
+		{"missing-directory", os.ErrNotExist, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Chmod(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			p, observed := savedRuntimeFixture()
+			r := New(&fakeRunner{run: func(_ context.Context, _ int, cmd string, args []string) (host.Result, error) {
+				if cmd != "incus" || len(args) != 2 || args[0] != "query" {
+					t.Fatalf("unexpected source mutation: %s %v", cmd, args)
+				}
+				raw, err := json.Marshal([]snapshotInstanceObservation{observed})
+				return host.Result{Stdout: string(raw)}, err
+			}})
+			c, err := r.snapshotComponent(snapshotBinding{Project: r.project, Version: 1, Rootfs: &p})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.State = "verified"
+			staging := root
+			switch tc.name {
+			case "unverified-source":
+				c.State = "created"
+			case "shared-directory":
+				if err := os.Chmod(root, 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "missing-directory":
+				staging = filepath.Join(root, "missing")
+			}
+			connects := 0
+			server := &exportTestServer{t: t, root: root}
+			archive, err := r.exportSnapshotRootfs(context.Background(), c, staging, 1024, func(context.Context) (incusclient.InstanceServer, error) {
+				connects++
+				if tc.name == "receiver-unavailable" {
+					return nil, core.ErrRuntimeUnavailable
+				}
+				return server, nil
+			})
+			if archive != nil || !errors.Is(err, tc.want) || connects != tc.connects || server.creates != 0 || server.deletes != 0 {
+				t.Fatalf("export error=%v, connects=%d, publications=%d, deletions=%d; want %v, %d, 0, 0", err, connects, server.creates, server.deletes, tc.want, tc.connects)
+			}
+			entries, err := os.ReadDir(root)
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("unstarted export left staging files: %v, %v", entries, err)
+			}
+		})
+	}
+}

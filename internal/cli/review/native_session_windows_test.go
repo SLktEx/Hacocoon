@@ -2,7 +2,10 @@ package reviewcli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -111,5 +114,105 @@ func TestNativeReviewMatchesItsRegisteredOwnerBeforeReadOnlyActivation(t *testin
 	}
 	if err := receiveReviewResult(t, ctx, called); !errors.Is(err, desktopreview.ErrNoLongerPending) {
 		t.Fatal("lost stale display result", err)
+	}
+}
+
+func TestCanceledNativeSurfaceNeverReportsDisplayOrRemoval(t *testing.T) {
+	plan, err := desktopreview.SessionPlan("Hacocoon-Review-Fixture", os.Getenv("SystemRoot"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	surface := nativeToastSurface{plan: plan, appID: "Hacocoon.CanceledFixture"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	id := strings.Repeat("a", 32)
+	page := desktopreview.ToastPage{Title: "Fixture", Body: "Never displayed", Nonce: strings.Repeat("a", 64)}
+	for _, err := range []error{surface.Show(ctx, id, page), surface.Remove(ctx, id), surface.Clear(ctx)} {
+		var failure *nativeToastProcessFailure
+		if !errors.Is(err, context.Canceled) || !errors.As(err, &failure) || failure.exitCode != -1 || failure.progress != "unobserved" {
+			t.Fatal("expected cancellation before native launch", err)
+		}
+	}
+	for _, err := range []error{surface.Show(ctx, "bad-id", page), surface.Remove(ctx, "bad-id"), surface.Show(ctx, id, desktopreview.ToastPage{})} {
+		if !errors.Is(err, desktopreview.ErrInvalid) {
+			t.Fatal("invalid display input reached the native command", err)
+		}
+	}
+}
+
+func TestReviewCLIRefusesMissingConfigForeignLinkAndUnregisteredDistribution(t *testing.T) {
+	const child = "HACO_REVIEW_TEST_CLI_IMAGE"
+	image, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expected := os.Getenv(child); expected != "" {
+		if !strings.EqualFold(expected, image) {
+			t.Fatal("unexpected child executable", image)
+		}
+		assertReviewCLIRefusals(t, filepath.Join(filepath.Dir(image), "review.json"))
+		return
+	}
+	dir := t.TempDir()
+	copyPath := filepath.Join(dir, "review-fixture.exe")
+	data, err := os.ReadFile(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(copyPath, data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	args := []string{"-test.run=^TestReviewCLIRefusesMissingConfigForeignLinkAndUnregisteredDistribution$"}
+	if cover := os.Getenv("GOCOVERDIR"); cover != "" {
+		args = append(args, "-test.gocoverdir="+cover)
+	}
+	cmd := exec.CommandContext(ctx, copyPath, args...)
+	cmd.Env = append(os.Environ(), child+"="+copyPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("review CLI: %s %v", out, err)
+	}
+	for _, want := range []string{"invalid local review configuration", "Invalid Hacocoon review link.", "Windows notification review is unavailable."} {
+		if !strings.Contains(string(out), want) {
+			t.Fatal("missing CLI diagnostic", want)
+		}
+	}
+}
+
+func assertReviewCLIRefusals(t *testing.T, configPath string) {
+	t.Helper()
+	if run(nil) != 2 || run([]string{"--toast-server"}) != 1 {
+		t.Fatal("wrong missing-argument/config exit")
+	}
+	id, err := windows.GenerateGUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	distribution := "review-test-" + strings.Trim(id.String(), "{}")
+	configuration, err := json.Marshal(configuration{Distribution: distribution})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := f.Write(configuration)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	request := strings.Repeat("a", 32)
+	foreign, err := desktopreview.URI(distribution+"-other", request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := desktopreview.URI(distribution, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run([]string{foreign}) != 2 || run([]string{own}) != 1 || run([]string{"--toast-server"}) != 1 {
+		t.Fatal("cross-distribution or absent registration accepted")
 	}
 }

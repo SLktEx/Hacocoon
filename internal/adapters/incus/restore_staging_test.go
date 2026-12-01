@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +90,85 @@ func TestRestoreStagingOwnershipAndIndependentCleanup(t *testing.T) {
 				}
 			} else if err != nil || !deleted {
 				t.Fatal(err, deleted)
+			}
+		})
+	}
+}
+
+func TestRestoreVolumeCleanupRetriesUsingTheOwnedReceipt(t *testing.T) {
+	const list = "/1.0/storage-pools/pool/volumes/custom?project=hacocoon&recursion=1"
+	for _, tc := range []struct {
+		name    string
+		first   error
+		deletes int
+	}{
+		{"confirmed", nil, 1}, {"already-absent", nil, 0},
+		{"delete-reply-lost", core.ErrRecoveryRequired, 1}, {"confirmation-unavailable", core.ErrRuntimeUnavailable, 1},
+		{"busy", core.ErrIncompatibleState, 0}, {"config-drift", core.ErrIncompatibleState, 0}, {"listing-unavailable", core.ErrRuntimeUnavailable, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := snapshotVolumeFixture("work")
+			runner := &fakeRunner{}
+			r := New(runner)
+			src, err := r.snapshotComponent(snapshotBinding{Version: 1, Project: r.project, Volume: &v})
+			if err != nil {
+				t.Fatal(err)
+			}
+			src.State = "verified"
+			b := restoreBinding{Version: 1, Project: r.project, Owner: strings.Repeat("c", 32), Source: src}
+			c, err := r.restoreComponent(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.State = "created"
+			target := persistentVolumeObservation{Name: b.target(), Type: "custom", ContentType: "filesystem", Config: b.config(false)}
+			if tc.name == "busy" {
+				target.UsedBy = []string{"/1.0/instances/haco-reader?project=hacocoon"}
+			}
+			if tc.name == "config-drift" {
+				target.Config["size"] = "1GiB"
+			}
+			present := tc.name != "already-absent"
+			deletes := 0
+			failConfirm := tc.name == "confirmation-unavailable"
+			runner.run = func(_ context.Context, _ int, cmd string, args []string) (host.Result, error) {
+				if cmd != "incus" {
+					t.Fatal(cmd)
+				}
+				if slices.Equal(args, []string{"query", list}) {
+					if tc.name == "listing-unavailable" || (!present && failConfirm) {
+						failConfirm = false
+						return host.Result{StdoutTruncated: true}, nil
+					}
+					items := []persistentVolumeObservation{{Name: v.target()}}
+					if present {
+						items = append(items, target)
+					}
+					raw, err := json.Marshal(items)
+					return host.Result{Stdout: string(raw)}, err
+				}
+				if !slices.Equal(args, []string{"storage", "volume", "delete", "pool", target.Name, "--project", r.project}) {
+					t.Fatalf("unexpected mutation %v", args)
+				}
+				deletes++
+				present = false
+				if tc.name == "delete-reply-lost" {
+					return host.Result{}, errors.New("reply lost after delete")
+				}
+				return host.Result{}, nil
+			}
+			err = r.DeleteRestoreComponent(context.Background(), c)
+			if !errors.Is(err, tc.first) || deletes != tc.deletes {
+				t.Fatalf("delete error=%v, requests=%d; want %v, %d", err, deletes, tc.first, tc.deletes)
+			}
+			if present {
+				return
+			}
+			if err := r.VerifyRestoreComponent(context.Background(), c); !errors.Is(err, core.ErrNotFound) {
+				t.Fatalf("absent staging verified: %v", err)
+			}
+			if err := r.DeleteRestoreComponent(context.Background(), c); err != nil || deletes != tc.deletes {
+				t.Fatalf("retry repeated deletion: %v, deletes=%d", err, deletes)
 			}
 		})
 	}
