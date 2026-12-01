@@ -178,32 +178,37 @@ func TestToastManagerFailedOperationShowsKnownSavedPolicy(t *testing.T) {
 }
 
 func TestToastReceiptsReflectExactDenialAndSavedScope(t *testing.T) {
-	ctx := context.Background()
 	for _, tc := range []struct{ scope, policy, saved, receipt string }{
 		{"once", "ask", "", "設定は保存していません。"},
 		{"environment", "deny", "deny-environment", "確認した設定を保存しました。"},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
-			m, backend, surface, id := testToastManager(t)
-			m.Japanese = true
-			job := toastAnswer(t, m, surface, id, tc.scope, tc.policy, "deny")
-			if err := m.Review(ctx, id); err == nil {
-				t.Fatal("reopened an in-flight submission")
-			}
-			reply, err := job.Run(ctx, &sessionExchange{session: &Session{Client: backend}})
-			if err != nil || reply.Result == nil || reply.Result.ExecutionState != core.CapabilityNotExecuted || reply.Result.SavedChoice != tc.saved {
-				t.Fatal("invalid denial receipt", reply, err)
-			}
-			if err := m.Complete(ctx, job, reply, nil); err != nil {
-				t.Fatal(err)
-			}
-			page := surface.pages[id]
-			if !strings.Contains(page.Body, "今回の操作を拒否しました。") || !strings.Contains(page.Body, tc.receipt) || len(page.Buttons) != 0 {
-				t.Fatal("wrong displayed receipt", page)
-			}
-			if !errors.Is(m.Complete(ctx, job, reply, nil), ErrInvalid) || len(backend.decisions) != 1 {
-				t.Fatal("duplicate denial completed")
-			}
+			assertToastDenial(t, tc.scope, tc.policy, tc.saved, tc.receipt)
 		})
+	}
+}
+
+func assertToastDenial(t *testing.T, scope, policy, saved, receipt string) {
+	t.Helper()
+	ctx := context.Background()
+	m, backend, surface, id := testToastManager(t)
+	m.Japanese = true
+	job := toastAnswer(t, m, surface, id, scope, policy, "deny")
+	if err := m.Review(ctx, id); err == nil {
+		t.Fatal("reopened an in-flight submission")
+	}
+	reply, err := job.Run(ctx, &sessionExchange{session: &Session{Client: backend}})
+	if err != nil || reply.Result == nil || reply.Result.ExecutionState != core.CapabilityNotExecuted || reply.Result.SavedChoice != saved {
+		t.Fatal("invalid denial receipt", reply, err)
+	}
+	if err := m.Complete(ctx, job, reply, nil); err != nil {
+		t.Fatal(err)
+	}
+	page := surface.pages[id]
+	if !strings.Contains(page.Body, "今回の操作を拒否しました。") || !strings.Contains(page.Body, receipt) || len(page.Buttons) != 0 {
+		t.Fatal("wrong displayed receipt", page)
+	}
+	if !errors.Is(m.Complete(ctx, job, reply, nil), ErrInvalid) || len(backend.decisions) != 1 {
+		t.Fatal("duplicate denial completed")
 	}
 }

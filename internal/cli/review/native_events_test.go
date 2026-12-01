@@ -150,48 +150,52 @@ func (s *unavailableEventSurface) Show(ctx context.Context, id string, page desk
 }
 
 func TestNativeEventLoopReturnsDisplayFailuresWithoutResending(t *testing.T) {
-	for _, stage := range []string{"refresh", "page", "receipt"} {
-		t.Run(stage, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			pages := make(pageObserver, 2)
-			surface := &unavailableEventSurface{pageObserver: pages, err: errors.New("display unavailable")}
-			peer := &eventReviewPeer{session: &desktopreview.Session{Client: notificationRequest(strings.Repeat("a", 32))}}
-			manager := &desktopreview.ToastManager{Exchange: peer, Surface: surface}
-			events := make(chan nativeActivation)
-			tick := make(chan time.Time, 1)
-			end := make(chan error, 1)
-			var submissions atomic.Int32
-			go func() {
-				end <- serveNativeEvents(ctx, manager, events, tick, func(context.Context, *desktopreview.ToastSubmission) (desktopreview.Reply, error) {
-					submissions.Add(1)
-					// The sending page has succeeded. Losing the receipt must terminate
-					// this session without dispatching the explicit answer again.
-					surface.refuse.Store(true)
-					return desktopreview.Reply{}, errors.New("receipt unavailable")
-				})
-			}()
-			surface.refuse.Store(stage == "refresh")
-			tick <- time.Now()
-			if stage == "page" {
-				page := pages.next(t, ctx)
-				surface.refuse.Store(true)
-				events <- nativeActivation{argument: page.Nonce + ":next"}
-			}
-			if stage == "receipt" {
-				page := confirmOneTimeAnswer(t, ctx, events, pages, pages.next(t, ctx))
-				events <- nativeActivation{argument: page.Nonce + ":deny"}
-			}
-			if err := receiveReviewResult(t, ctx, end); !errors.Is(err, surface.err) {
-				t.Fatal("lost notification display error", err)
-			}
-			var want int32
-			if stage == "receipt" {
-				want = 1
-			}
-			if got := submissions.Load(); got != want {
-				t.Fatalf("submitted %d decisions, want %d", got, want)
-			}
+	for _, tc := range []struct {
+		stage string
+		want  int32
+	}{{"refresh", 0}, {"page", 0}, {"receipt", 1}} {
+		t.Run(tc.stage, func(t *testing.T) {
+			assertNativeDisplayFailure(t, tc.stage, tc.want)
 		})
+	}
+}
+
+func assertNativeDisplayFailure(t *testing.T, stage string, want int32) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pages := make(pageObserver, 2)
+	surface := &unavailableEventSurface{pageObserver: pages, err: errors.New("display unavailable")}
+	peer := &eventReviewPeer{session: &desktopreview.Session{Client: notificationRequest(strings.Repeat("a", 32))}}
+	manager := &desktopreview.ToastManager{Exchange: peer, Surface: surface}
+	events := make(chan nativeActivation)
+	tick := make(chan time.Time, 1)
+	end := make(chan error, 1)
+	var submissions atomic.Int32
+	go func() {
+		end <- serveNativeEvents(ctx, manager, events, tick, func(context.Context, *desktopreview.ToastSubmission) (desktopreview.Reply, error) {
+			submissions.Add(1)
+			// The sending page has succeeded. Losing the receipt must terminate
+			// this session without dispatching the explicit answer again.
+			surface.refuse.Store(true)
+			return desktopreview.Reply{}, errors.New("receipt unavailable")
+		})
+	}()
+	surface.refuse.Store(stage == "refresh")
+	tick <- time.Now()
+	if stage == "page" {
+		page := pages.next(t, ctx)
+		surface.refuse.Store(true)
+		events <- nativeActivation{argument: page.Nonce + ":next"}
+	}
+	if stage == "receipt" {
+		page := confirmOneTimeAnswer(t, ctx, events, pages, pages.next(t, ctx))
+		events <- nativeActivation{argument: page.Nonce + ":deny"}
+	}
+	if err := receiveReviewResult(t, ctx, end); !errors.Is(err, surface.err) {
+		t.Fatal("lost notification display error", err)
+	}
+	if got := submissions.Load(); got != want {
+		t.Fatalf("submitted %d decisions, want %d", got, want)
 	}
 }

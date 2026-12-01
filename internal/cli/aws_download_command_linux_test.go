@@ -46,19 +46,18 @@ func TestS3CopyPublishesOnlyAfterVerifiedReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name                 string
-		output               string
-		interrupted          bool
-		wantCode             int
-		wantFile, diagnostic string
+		name                         string
+		output                       string
+		interrupted                  bool
+		wantCode                     int
+		wantFile, stdout, diagnostic string
 	}{
-		{"verified", string(receipt), false, 0, object, "approval"},
-		{"mismatched bytes", `{"bytes":42,"sha256":"bad"}`, false, 1, "original", "receipt did not verify"},
-		{"interrupted after bytes", "", true, 1, "original", "transfer interrupted"},
+		{"verified", string(receipt), false, 0, object, "Downloaded and verified.\n", "approval"},
+		{"mismatched bytes", `{"bytes":42,"sha256":"bad"}`, false, 1, "original", "", "receipt did not verify"},
+		{"interrupted after bytes", "", true, 1, "original", "", "transfer interrupted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "object")
+			path := filepath.Join(t.TempDir(), "object")
 			if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -69,26 +68,28 @@ func TestS3CopyPublishesOnlyAfterVerifiedReceipt(t *testing.T) {
 			}
 			var out, diagnostic bytes.Buffer
 			code := awsCommand(t.Context(), client, []string{"s3", "cp", "--profile", "build", "--region", "us-east-1", url, path}, &out, &diagnostic)
-			wantOutput := ""
-			if tc.wantCode == 0 {
-				wantOutput = "Downloaded and verified.\n"
-			}
-			if code != tc.wantCode || out.String() != wantOutput || !strings.Contains(diagnostic.String(), tc.diagnostic) {
+			if code != tc.wantCode || out.String() != tc.stdout || !strings.Contains(diagnostic.String(), tc.diagnostic) {
 				t.Fatalf("exit=%d stdout=%q stderr=%q", code, &out, &diagnostic)
 			}
 			wantSpec := awsplugin.GetSpec{Environment: "dev", URL: url, Profile: "build", Region: "us-east-1"}
 			if client.calls != 1 || client.spec != wantSpec {
 				t.Fatalf("calls=%d request=%+v", client.calls, client.spec)
 			}
-			got, err := os.ReadFile(path)
-			if err != nil || string(got) != tc.wantFile {
-				t.Fatalf("file=%q err=%v", got, err)
-			}
-			entries, err := os.ReadDir(dir)
-			if err != nil || len(entries) != 1 {
-				t.Fatalf("unexpected staged files %v, err=%v", entries, err)
-			}
+			requireDownloadDestination(t, path, tc.wantFile)
 		})
+	}
+}
+
+// Verify what a subsequent reader sees and that the private staging area was removed.
+func requireDownloadDestination(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != want {
+		t.Fatalf("file=%q err=%v", got, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected staged files %v, err=%v", entries, err)
 	}
 }
 

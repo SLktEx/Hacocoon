@@ -56,11 +56,13 @@ func (b *interruptedCollectionBackend) Populate(_ context.Context, o Object) err
 	return nil
 }
 
+type interruptedCopyCase struct {
+	step, secondState string
+	want              error
+}
+
 func TestInterruptedWorkspaceSetKeepsOneDurableIdentityPerMember(t *testing.T) {
-	for _, tc := range []struct {
-		step, secondState string
-		want              error
-	}{
+	for _, tc := range []interruptedCopyCase{
 		{"missing-source", "", core.ErrNotFound},
 		{"inspect-source", "", errCollectionInterrupted},
 		{"resolve", "", errCollectionInterrupted},
@@ -70,44 +72,55 @@ func TestInterruptedWorkspaceSetKeepsOneDurableIdentityPerMember(t *testing.T) {
 		{"inspect-copy", "created", errCollectionInterrupted},
 		{"populate", "created", errCollectionInterrupted},
 	} {
-		t.Run(tc.step, func(t *testing.T) {
-			ctx := context.Background()
-			backend := &interruptedCollectionBackend{step: tc.step}
-			s := NewRepositoryService(t.TempDir(), backend)
-			for _, id := range []string{"one", "two"} {
-				if tc.step == "missing-source" && id == "two" {
-					continue
-				}
-				if err := s.save(Object{Kind: "repo", ID: id, Repository: id, Remote: "https://github.com/example/" + id + ".git", Branch: "main", NativeRef: "test-volume", Owner: strings.Repeat("a", 32), State: "ready"}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			names := []string{"one", "two"}
-			created, err := s.CopyWorkspaceSet(ctx, "collection", names)
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("create error = %v, want %v", err, tc.want)
-			}
-			reopened := NewRepositoryService(s.Root, backend)
-			persisted, getErr := reopened.Get("work", "collection")
-			if tc.secondState == "" {
-				if len(backend.created) != 0 || !errors.Is(getErr, core.ErrNotFound) {
-					t.Fatalf("failed preflight reserved volumes %v or a record %+v, %v", backend.created, persisted, getErr)
-				}
-				return
-			}
-			if !errors.Is(err, core.ErrRecoveryRequired) || !errors.Is(getErr, core.ErrRecoveryRequired) || !reflect.DeepEqual(created, persisted) {
-				t.Fatalf("incomplete collection changed on reopen: created=%+v stored=%+v, get error=%v", created, persisted, getErr)
-			}
-			if len(persisted.Members) != 2 || persisted.State != "creating" || persisted.Members[0].State != "ready" || persisted.Members[1].State != tc.secondState {
-				t.Fatalf("unexpected recovery positions %+v", persisted)
-			}
-			if _, err := reopened.CopyWorkspaceSet(ctx, "collection", names); !errors.Is(err, core.ErrAlreadyExists) {
-				t.Fatalf("retry replaced collection: %v", err)
-			}
-			again, _ := reopened.Get("work", "collection")
-			if !reflect.DeepEqual(again, persisted) || !reflect.DeepEqual(backend.created, names) {
-				t.Fatalf("retry changed ownership %+v or created extra volumes %v", again, backend.created)
-			}
-		})
+		t.Run(tc.step, tc.run)
+	}
+}
+
+func (tc interruptedCopyCase) run(t *testing.T) {
+	backend := &interruptedCollectionBackend{step: tc.step}
+	s := NewRepositoryService(t.TempDir(), backend)
+	names := []string{"one", "two"}
+	sources := names
+	if tc.step == "missing-source" {
+		sources = names[:1]
+	}
+	for _, id := range sources {
+		repo := Object{
+			Kind: "repo", ID: id, Repository: id, Remote: "https://github.com/example/" + id + ".git",
+			Branch: "main", NativeRef: "test-volume", Owner: strings.Repeat("a", 32), State: "ready",
+		}
+		if err := s.save(repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created, err := s.CopyWorkspaceSet(t.Context(), "collection", names)
+	if !errors.Is(err, tc.want) {
+		t.Fatalf("create error = %v, want %v", err, tc.want)
+	}
+	reopened := NewRepositoryService(s.Root, backend)
+	persisted, getErr := reopened.Get("work", "collection")
+	if tc.secondState == "" {
+		if len(backend.created) != 0 || !errors.Is(getErr, core.ErrNotFound) {
+			t.Fatalf("failed preflight reserved volumes %v or a record %+v, %v", backend.created, persisted, getErr)
+		}
+		return
+	}
+	if !errors.Is(err, core.ErrRecoveryRequired) || !errors.Is(getErr, core.ErrRecoveryRequired) || !reflect.DeepEqual(created, persisted) {
+		t.Fatalf("incomplete collection changed on reopen: created=%+v stored=%+v, get error=%v", created, persisted, getErr)
+	}
+	tc.checkRetry(t, reopened, backend, persisted, names)
+}
+
+func (tc interruptedCopyCase) checkRetry(t *testing.T, reopened *RepositoryService, backend *interruptedCollectionBackend, persisted Object, names []string) {
+	t.Helper()
+	if len(persisted.Members) != 2 || persisted.State != "creating" || persisted.Members[0].State != "ready" || persisted.Members[1].State != tc.secondState {
+		t.Fatalf("unexpected recovery positions %+v", persisted)
+	}
+	if _, err := reopened.CopyWorkspaceSet(t.Context(), "collection", names); !errors.Is(err, core.ErrAlreadyExists) {
+		t.Fatalf("retry replaced collection: %v", err)
+	}
+	again, err := reopened.Get("work", "collection")
+	if !errors.Is(err, core.ErrRecoveryRequired) || !reflect.DeepEqual(again, persisted) || !reflect.DeepEqual(backend.created, names) {
+		t.Fatalf("retry changed ownership %+v or created extra volumes %v, err=%v", again, backend.created, err)
 	}
 }

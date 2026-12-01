@@ -56,41 +56,44 @@ func TestPublicStatusRetainsFailedAndInterruptedOperationsAfterReplacement(t *te
 		}
 		return intent
 	}
-	assertStatus := func(intent operationRecord, state string, started bool, latest bool) {
-		t.Helper()
-		status, err := ReadPreparedStatus(ctx, r.ID.String(), intent.Operation.String())
-		if err != nil || status.Operation != intent.Operation.String() || status.State != state || status.LinuxStarted != started || status.Linux != nil {
-			t.Fatal("incorrect persisted operation status", status, err)
-		}
-		if (status.Observation != nil) != (state == "failed") || status.Observation != nil && *status.Observation != (continuationObservation{}) {
-			t.Fatal("unexpected Windows observations", status.Observation)
-		}
-		if latest {
-			current, err := ReadLatestPreparedStatus(ctx, r.ID.String())
-			if err != nil || !reflect.DeepEqual(current, status) {
-				t.Fatal("different latest/exact status", current, status, err)
-			}
-		}
-	}
 	first := begin()
-	assertStatus(first, "pending", false, true)
+	assertPublicStatus(t, first, "pending", false, true)
 	target := installationObservation{Registration: r, Disk: disk}
 	if _, err := r.executeRecorded(ctx, store, nil, target, first); !errors.Is(err, registry.ErrNotExist) {
 		t.Fatal("missing installation binding accepted", err)
 	}
-	assertStatus(first, "failed", true, true)
+	assertPublicStatus(t, first, "failed", true, true)
 	if err := store.reviewFailed(first.Operation, r, disk); err != nil {
 		t.Fatal(err)
 	}
 	second := begin()
-	assertStatus(first, "failed", true, false)
+	assertPublicStatus(t, first, "failed", true, false)
 	if err := store.reviewInterrupted(second.Operation, r, disk); err != nil {
 		t.Fatal(err)
 	}
-	assertStatus(second, "interrupted", false, true)
+	assertPublicStatus(t, second, "interrupted", false, true)
 	third := begin()
-	assertStatus(second, "interrupted", false, false)
-	assertStatus(third, "pending", false, true)
+	assertPublicStatus(t, second, "interrupted", false, false)
+	assertPublicStatus(t, third, "pending", false, true)
+}
+
+func assertPublicStatus(t *testing.T, intent operationRecord, state string, started, latest bool) {
+	t.Helper()
+	ctx := context.Background()
+	registrationID := intent.Registration.ID.String()
+	status, err := ReadPreparedStatus(ctx, registrationID, intent.Operation.String())
+	if err != nil || status.Operation != intent.Operation.String() || status.State != state || status.LinuxStarted != started || status.Linux != nil {
+		t.Fatal("incorrect persisted operation status", status, err)
+	}
+	if (status.Observation != nil) != (state == "failed") || status.Observation != nil && *status.Observation != (continuationObservation{}) {
+		t.Fatal("unexpected Windows observations", status.Observation)
+	}
+	if latest {
+		current, err := ReadLatestPreparedStatus(ctx, registrationID)
+		if err != nil || !reflect.DeepEqual(current, status) {
+			t.Fatal("different latest/exact status", current, status, err)
+		}
+	}
 }
 
 func TestMissingRegistrationCannotAcknowledgeOrResumeRetainedIntent(t *testing.T) {

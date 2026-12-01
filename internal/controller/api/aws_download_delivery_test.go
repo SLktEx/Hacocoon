@@ -41,13 +41,7 @@ func TestDownloadCannotSucceedWithoutReceiptAndCompleteLocalWrite(t *testing.T) 
 				srv := control.NewServer()
 				err := srv.RegisterStream(MethodAWSDownload, func(context.Context, json.RawMessage) (control.Stream, error) {
 					return func(_ context.Context, conn net.Conn) error {
-						enc := json.NewEncoder(conn)
-						for _, frame := range tc.frames {
-							if err := enc.Encode(frame); err != nil {
-								return err
-							}
-						}
-						return nil
+						return writeDownloadTestFrames(conn, tc.frames)
 					}, nil
 				})
 				if err != nil {
@@ -61,6 +55,16 @@ func TestDownloadCannotSucceedWithoutReceiptAndCompleteLocalWrite(t *testing.T) 
 			})
 		})
 	}
+}
+
+func writeDownloadTestFrames(out io.Writer, frames []awsDownloadFrame) error {
+	enc := json.NewEncoder(out)
+	for _, frame := range frames {
+		if err := enc.Encode(frame); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func TestDownloadWriterSplitsSingleLargeWriteWithoutChangingBytes(t *testing.T) {

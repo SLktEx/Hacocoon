@@ -29,51 +29,62 @@ func (e *concurrentlyCreatedEnv) List(ctx context.Context) ([]core.Environment, 
 	return e.envFixture.List(ctx)
 }
 
+var errConcurrentOpenList = errors.New("catalog unavailable")
+
+type concurrentOpenCase struct {
+	name string
+	want error
+}
+
 func TestConcurrentOpenAdoptsOnlyExactWorkspaceAndStore(t *testing.T) {
-	ctx := context.Background()
-	interrupted := errors.New("catalog unavailable")
-	for _, tc := range []struct {
-		name string
-		want error
-	}{
-		{"same", nil}, {"other-name", core.ErrAlreadyExists}, {"other-workspace", core.ErrAlreadyExists},
-		{"recycled-store", core.ErrCapabilityStale}, {"list-interrupted", interrupted},
+	for _, tc := range []concurrentOpenCase{
+		{"same", nil},
+		{"other-name", core.ErrAlreadyExists},
+		{"other-workspace", core.ErrAlreadyExists},
+		{"recycled-store", core.ErrCapabilityStale},
+		{"list-interrupted", errConcurrentOpenList},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, _, envs := fixture()
-			ref, err := s.Reference(ctx, "task")
-			if err != nil {
-				t.Fatal(err)
-			}
-			resource := core.PersistentResourceRef{ID: "oci:retained", Owner: strings.Repeat("a", 32)}
-			winner := core.Environment{Name: "work-task", Workspace: core.Workspace{ID: ref.Workspace}, PersistentResource: resource, AccessMode: core.WorkspaceReadWrite}
-			e := &concurrentlyCreatedEnv{envFixture: envs, winner: winner}
-			switch tc.name {
-			case "other-name":
-				e.winner.Name = "other"
-			case "other-workspace":
-				e.winner.Workspace.ID = "workspace:managed:other"
-			case "recycled-store":
-				e.winner.PersistentResource.Owner = strings.Repeat("b", 32)
-			case "list-interrupted":
-				e.listErr = interrupted
-			}
-			s.Environments = e
-			got, err := s.Open(ctx, OpenSpec{Reference: ref, OCI: resource.ID, ExpectedResource: resource})
-			if !errors.Is(err, tc.want) || got.Created || got.Reference != ref {
-				t.Fatalf("open=%+v err=%v, want %v", got, err, tc.want)
-			}
-			if e.spec.ExpectedWorkspace != ref.Workspace || e.spec.PersistentResource != resource.ID || e.spec.ExpectedResource != resource {
-				t.Fatalf("create lost the requested identities: %+v", e.spec)
-			}
-			if tc.want == nil {
-				if envs.startCalls != 1 || got.Environment.Name != winner.Name {
-					t.Fatalf("matching environment not started: %+v", got)
-				}
-			} else if envs.startCalls != 0 || got.Environment.Name != "" {
-				t.Fatalf("unverified environment was started: %+v", got)
-			}
-		})
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func (tc concurrentOpenCase) run(t *testing.T) {
+	s, _, envs := fixture()
+	ref, err := s.Reference(t.Context(), "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := core.PersistentResourceRef{ID: "oci:retained", Owner: strings.Repeat("a", 32)}
+	e := &concurrentlyCreatedEnv{envFixture: envs, winner: core.Environment{
+		Name: "work-task", Workspace: core.Workspace{ID: ref.Workspace},
+		PersistentResource: resource, AccessMode: core.WorkspaceReadWrite,
+	}}
+	switch tc.name {
+	case "other-name":
+		e.winner.Name = "other"
+	case "other-workspace":
+		e.winner.Workspace.ID = "workspace:managed:other"
+	case "recycled-store":
+		e.winner.PersistentResource.Owner = strings.Repeat("b", 32)
+	case "list-interrupted":
+		e.listErr = errConcurrentOpenList
+	}
+	s.Environments = e
+	got, err := s.Open(t.Context(), OpenSpec{Reference: ref, OCI: resource.ID, ExpectedResource: resource})
+	if !errors.Is(err, tc.want) || got.Created || got.Reference != ref {
+		t.Fatalf("open=%+v err=%v, want %v", got, err, tc.want)
+	}
+	if e.spec.ExpectedWorkspace != ref.Workspace || e.spec.PersistentResource != resource.ID || e.spec.ExpectedResource != resource {
+		t.Fatalf("create lost the requested identities: %+v", e.spec)
+	}
+	if tc.want == nil {
+		if envs.startCalls != 1 || got.Environment.Name != e.winner.Name {
+			t.Fatalf("matching environment not started: %+v", got)
+		}
+		return
+	}
+	if envs.startCalls != 0 || got.Environment.Name != "" {
+		t.Fatalf("unverified environment was started: %+v", got)
 	}
 }
 

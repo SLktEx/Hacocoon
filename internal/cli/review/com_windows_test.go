@@ -159,12 +159,9 @@ func TestNativeCallbackBodyInvalidInputsAndStoppedServer(t *testing.T) {
 	runtime.KeepAlive(server)
 }
 
-func TestCOMFactoryBalancesLocksAndRefusesForeignInterfaces(t *testing.T) {
-	server := &toastCOM{}
-	factory, object := &server.factory, &server.activator
-	factory.server, object.server = server, server
+func TestCOMFactoryBalancesLocks(t *testing.T) {
+	factory := &comFactory{}
 	factory.refs.Store(1)
-	object.refs.Store(1)
 	for i := 0; i < 256; i++ {
 		if factoryLock(factory, 1) != sOK {
 			t.Fatal("valid lock refused", i)
@@ -181,6 +178,14 @@ func TestCOMFactoryBalancesLocksAndRefusesForeignInterfaces(t *testing.T) {
 	if factoryLock(factory, 0) != eFail || factory.refs.Load() != 1 {
 		t.Fatal("unbalanced unlock changed references")
 	}
+}
+
+func TestCOMFactoryRefusesForeignInterfaces(t *testing.T) {
+	server := &toastCOM{}
+	factory, object := &server.factory, &server.activator
+	factory.server, object.server = server, server
+	factory.refs.Store(1)
+	object.refs.Store(1)
 	unknown := windows.GUID{Data1: 19}
 	var result unsafe.Pointer
 	if factoryQuery(factory, nil, &result) != ePointer || activatorQuery(object, &iidUnknown, nil) != ePointer {

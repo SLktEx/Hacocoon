@@ -110,73 +110,109 @@ func TestVerifyEnvironmentSourceGuard(t *testing.T) {
 	}
 }
 
+type firewallInstallCase struct {
+	name     string
+	want     error
+	rollback bool
+}
+
 func TestSandboxFirewallInstallationRollsBackOnlyItsOwnTable(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		want     error
-		rollback bool
-	}{
+	for _, tc := range []firewallInstallCase{
 		{"concurrent-create", nil, false}, {"unconfirmed-create", core.ErrRuntimeUnavailable, false},
 		{"interrupted-configuration", context.Canceled, true}, {"verification-unavailable", core.ErrRuntimeUnavailable, true},
 		{"verification-drift", core.ErrIncompatibleState, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			listed, deleted := 0, 0
-			r := New(&fakeRunner{run: func(runCtx context.Context, _ int, cmd string, args []string) (host.Result, error) {
-				if cmd != "sudo" || len(args) < 7 || !slices.Equal(args[:3], []string{"-n", "--", "nft"}) || args[5] != sandboxRoutedFirewallFamily || args[6] != sandboxRoutedFirewallTable {
-					t.Fatalf("unexpected table command %s %v", cmd, args)
-				}
-				switch args[3] {
-				case "list":
-					listed++
-					if listed == 1 {
-						return host.Result{Stderr: "not found"}, core.ErrNotFound
-					}
-					switch tc.name {
-					case "unconfirmed-create", "verification-unavailable":
-						return host.Result{}, core.ErrRuntimeUnavailable
-					case "verification-drift":
-						return host.Result{Stdout: "table inet hacocoon_sandbox {}"}, nil
-					}
-					return managedRoutedFirewallResult(), nil
-				case "add":
-					if args[4] == "table" && (tc.name == "concurrent-create" || tc.name == "unconfirmed-create") {
-						return host.Result{}, core.ErrRuntimeUnavailable
-					}
-					if args[4] == "rule" && tc.name == "interrupted-configuration" {
-						cancel()
-						return host.Result{}, runCtx.Err()
-					}
-				case "delete":
-					if args[4] != "table" || runCtx.Err() != nil {
-						t.Fatal("rollback used canceled context or wrong target", args)
-					}
-					deleted++
-				default:
-					t.Fatalf("unexpected command %v", args)
-				}
-				return host.Result{}, nil
-			}})
-			err := r.ensureRoutedSandboxFirewall(ctx)
-			if !errors.Is(err, tc.want) || (deleted == 1) != tc.rollback || deleted > 1 {
-				t.Fatalf("install error=%v, rollbacks=%d; want %v, rollback=%t", err, deleted, tc.want, tc.rollback)
-			}
-		})
+		t.Run(tc.name, tc.check)
 	}
 }
 
+func (tc firewallInstallCase) check(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := nftTestTable{t: t, scenario: tc.name, name: sandboxRoutedFirewallTable, cancel: cancel}
+	r := New(&fakeRunner{run: f.runFirewall})
+	err := r.ensureRoutedSandboxFirewall(ctx)
+	if !errors.Is(err, tc.want) || (f.deleted == 1) != tc.rollback || f.deleted > 1 {
+		t.Fatalf("install error=%v, rollbacks=%d; want %v, rollback=%t", err, f.deleted, tc.want, tc.rollback)
+	}
+}
+
+type nftTestTable struct {
+	t               *testing.T
+	scenario, name  string
+	cancel          context.CancelFunc
+	listed, deleted int
+}
+
+func (f *nftTestTable) requireTable(cmd string, args []string) {
+	f.t.Helper()
+	if cmd != "sudo" || len(args) < 7 || !slices.Equal(args[:3], []string{"-n", "--", "nft"}) || args[5] != sandboxRoutedFirewallFamily || args[6] != f.name {
+		f.t.Fatalf("unexpected table command %s %v", cmd, args)
+	}
+}
+
+func (f *nftTestTable) delete(ctx context.Context, args []string) {
+	f.t.Helper()
+	if args[4] != "table" || ctx.Err() != nil {
+		f.t.Fatal("rollback used canceled context or wrong target", args, ctx.Err())
+	}
+	f.deleted++
+}
+
+func (f *nftTestTable) runFirewall(ctx context.Context, _ int, cmd string, args []string) (host.Result, error) {
+	f.requireTable(cmd, args)
+	switch args[3] {
+	case "list":
+		return f.listFirewall()
+	case "add":
+		return f.add(ctx, args[4])
+	case "delete":
+		f.delete(ctx, args)
+	default:
+		f.t.Fatalf("unexpected firewall command %v", args)
+	}
+	return host.Result{}, nil
+}
+
+func (f *nftTestTable) listFirewall() (host.Result, error) {
+	f.listed++
+	if f.listed == 1 {
+		return host.Result{Stderr: "not found"}, core.ErrNotFound
+	}
+	switch f.scenario {
+	case "unconfirmed-create", "verification-unavailable":
+		return host.Result{}, core.ErrRuntimeUnavailable
+	case "verification-drift":
+		return host.Result{Stdout: "table inet hacocoon_sandbox {}"}, nil
+	default:
+		return managedRoutedFirewallResult(), nil
+	}
+}
+
+func (f *nftTestTable) add(ctx context.Context, object string) (host.Result, error) {
+	switch f.scenario {
+	case "concurrent-create", "unconfirmed-create", "cannot-create":
+		if object == "table" {
+			return host.Result{}, core.ErrRuntimeUnavailable
+		}
+	case "interrupted-configuration", "failed-rule":
+		if object == "rule" {
+			f.cancel()
+			return host.Result{}, ctx.Err()
+		}
+	}
+	return host.Result{}, nil
+}
+
+type guardLifecycleCase struct {
+	name                          string
+	remove                        bool
+	want                          error
+	deletedTables, deletedBridges int
+}
+
 func TestEnvironmentGuardCreationAndRemovalRespectInspectionFailures(t *testing.T) {
-	const ref = "haco-demo"
-	table := routedSandboxGuardTable(ref)
-	bridge := environmentBridgeName(ref)
-	for _, tc := range []struct {
-		name                          string
-		remove                        bool
-		want                          error
-		deletedTables, deletedBridges int
-	}{
+	for _, tc := range []guardLifecycleCase{
 		{"cannot-inspect", false, core.ErrRuntimeUnavailable, 0, 0},
 		{"cannot-create", false, core.ErrRuntimeUnavailable, 0, 0},
 		{"failed-rule", false, context.Canceled, 1, 0},
@@ -184,108 +220,129 @@ func TestEnvironmentGuardCreationAndRemovalRespectInspectionFailures(t *testing.
 		{"cannot-delete-guard", true, core.ErrRuntimeUnavailable, 1, 0},
 		{"bridge-still-exists", true, core.ErrStorageBusy, 0, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			deletedTables, deletedBridges := 0, 0
-			r := New(&fakeRunner{run: func(runCtx context.Context, _ int, cmd string, args []string) (host.Result, error) {
-				if cmd == "incus" {
-					if !slices.Equal(args, []string{"network", "delete", bridge, "--project", sandboxBridgeResourceProject}) && !slices.Equal(args, []string{"network", "show", bridge, "--project", sandboxBridgeResourceProject}) {
-						t.Fatal("unexpected bridge command", args)
-					}
-					if args[1] == "delete" {
-						deletedBridges++
-						return host.Result{}, core.ErrStorageBusy
-					}
-					return host.Result{Stdout: "managed: true"}, nil
-				}
-				if cmd != "sudo" || len(args) < 7 || !slices.Equal(args[:3], []string{"-n", "--", "nft"}) || args[5] != sandboxRoutedFirewallFamily || args[6] != table {
-					t.Fatalf("unexpected guard command %s %v", cmd, args)
-				}
-				switch args[3] {
-				case "list":
-					if tc.name == "cannot-inspect" || tc.name == "cannot-inspect-for-removal" {
-						return host.Result{}, core.ErrRuntimeUnavailable
-					}
-					if tc.name == "cannot-delete-guard" {
-						return managedRoutedSourceGuardResult(table), nil
-					}
-					return host.Result{Stderr: "not found"}, core.ErrNotFound
-				case "add":
-					if args[4] == "table" && tc.name == "cannot-create" {
-						return host.Result{}, core.ErrRuntimeUnavailable
-					}
-					if args[4] == "rule" && tc.name == "failed-rule" {
-						cancel()
-						return host.Result{}, runCtx.Err()
-					}
-				case "delete":
-					if args[4] != "table" || runCtx.Err() != nil {
-						t.Fatal("wrong guard rollback", args, runCtx.Err())
-					}
-					deletedTables++
-					if tc.name == "cannot-delete-guard" {
-						return host.Result{}, core.ErrRuntimeUnavailable
-					}
-				default:
-					t.Fatal(args)
-				}
-				return host.Result{}, nil
-			}})
-			var err error
-			if tc.remove {
-				err = r.removeRoutedSandboxSourceGuard(ctx, ref)
-			} else {
-				err = r.ensureRoutedSandboxSourceGuard(ctx, ref, "10.240.0.0/24")
-			}
-			if !errors.Is(err, tc.want) || deletedTables != tc.deletedTables || deletedBridges != tc.deletedBridges {
-				t.Fatalf("guard error=%v, table deletes=%d, bridge deletes=%d; want %v, %d, %d", err, deletedTables, deletedBridges, tc.want, tc.deletedTables, tc.deletedBridges)
-			}
-		})
+		t.Run(tc.name, tc.check)
 	}
 }
 
+func (tc guardLifecycleCase) check(t *testing.T) {
+	const ref = "haco-demo"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := guardTestNetwork{nftTestTable: nftTestTable{t: t, scenario: tc.name, name: routedSandboxGuardTable(ref), cancel: cancel}, bridge: environmentBridgeName(ref)}
+	r := New(&fakeRunner{run: f.run})
+	var err error
+	if tc.remove {
+		err = r.removeRoutedSandboxSourceGuard(ctx, ref)
+	} else {
+		err = r.ensureRoutedSandboxSourceGuard(ctx, ref, "10.240.0.0/24")
+	}
+	if !errors.Is(err, tc.want) || f.deleted != tc.deletedTables || f.deletedBridges != tc.deletedBridges {
+		t.Fatalf("guard error=%v, table deletes=%d, bridge deletes=%d; want %v, %d, %d", err, f.deleted, f.deletedBridges, tc.want, tc.deletedTables, tc.deletedBridges)
+	}
+}
+
+type guardTestNetwork struct {
+	nftTestTable
+	bridge         string
+	deletedBridges int
+}
+
+func (f *guardTestNetwork) run(ctx context.Context, _ int, cmd string, args []string) (host.Result, error) {
+	if cmd == "incus" {
+		return f.runBridge(args)
+	}
+	f.requireTable(cmd, args)
+	switch args[3] {
+	case "list":
+		return f.listGuard()
+	case "add":
+		return f.add(ctx, args[4])
+	case "delete":
+		f.delete(ctx, args)
+		if f.scenario == "cannot-delete-guard" {
+			return host.Result{}, core.ErrRuntimeUnavailable
+		}
+	default:
+		f.t.Fatalf("unexpected guard command %v", args)
+	}
+	return host.Result{}, nil
+}
+
+func (f *guardTestNetwork) runBridge(args []string) (host.Result, error) {
+	if slices.Equal(args, []string{"network", "delete", f.bridge, "--project", sandboxBridgeResourceProject}) {
+		f.deletedBridges++
+		return host.Result{}, core.ErrStorageBusy
+	}
+	if !slices.Equal(args, []string{"network", "show", f.bridge, "--project", sandboxBridgeResourceProject}) {
+		f.t.Fatal("unexpected bridge command", args)
+	}
+	return host.Result{Stdout: "managed: true"}, nil
+}
+
+func (f *guardTestNetwork) listGuard() (host.Result, error) {
+	switch f.scenario {
+	case "cannot-inspect", "cannot-inspect-for-removal":
+		return host.Result{}, core.ErrRuntimeUnavailable
+	case "cannot-delete-guard":
+		return managedRoutedSourceGuardResult(f.name), nil
+	default:
+		return host.Result{Stderr: "not found"}, core.ErrNotFound
+	}
+}
+
+type proxyAddressCase struct {
+	name        string
+	want        error
+	adds, reads int
+}
+
 func TestRoutedProxyRequiresAnObservedLoopbackAddress(t *testing.T) {
-	address := "1: lo inet " + sandboxRoutedProxyIPv4 + "/32 scope host lo"
-	for _, tc := range []struct {
-		name        string
-		want        error
-		adds, reads int
-	}{
+	for _, tc := range []proxyAddressCase{
 		{"other-interface", core.ErrIncompatibleState, 0, 0}, {"lost-add-reply", nil, 1, 2},
 		{"failed-add", core.ErrRuntimeUnavailable, 1, 1}, {"missing-after-add", core.ErrIncompatibleState, 1, 1},
 		{"cannot-confirm", core.ErrRuntimeUnavailable, 1, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			adds, reads := 0, 0
-			r := New(&fakeRunner{run: func(_ context.Context, _ int, cmd string, args []string) (host.Result, error) {
-				switch {
-				case cmd == "ip" && slices.Equal(args, []string{"-o", "-4", "address", "show"}):
-					if tc.name == "other-interface" {
-						return host.Result{Stdout: strings.ReplaceAll(address, "lo", "eth0")}, nil
-					}
-				case cmd == "sudo" && slices.Equal(args, []string{"-n", "--", "ip", "address", "add", sandboxRoutedProxyIPv4 + "/32", "dev", "lo"}):
-					adds++
-					if tc.name == "lost-add-reply" || tc.name == "failed-add" {
-						return host.Result{}, core.ErrRuntimeUnavailable
-					}
-				case cmd == "ip" && slices.Equal(args, []string{"-o", "-4", "address", "show", "dev", "lo"}):
-					reads++
-					if tc.name == "cannot-confirm" {
-						return host.Result{}, core.ErrRuntimeUnavailable
-					}
-					if tc.name == "lost-add-reply" {
-						return host.Result{Stdout: address}, nil
-					}
-				default:
-					t.Fatalf("unexpected network change %s %v", cmd, args)
-				}
-				return host.Result{}, nil
-			}})
-			err := r.ensureRoutedProxyAddress(context.Background())
-			if !errors.Is(err, tc.want) || adds != tc.adds || reads != tc.reads {
-				t.Fatalf("address error=%v, adds=%d, verification reads=%d; want %v, %d, %d", err, adds, reads, tc.want, tc.adds, tc.reads)
-			}
-		})
+		t.Run(tc.name, tc.check)
 	}
+}
+
+func (tc proxyAddressCase) check(t *testing.T) {
+	f := proxyAddressFixture{t: t, scenario: tc.name}
+	r := New(&fakeRunner{run: f.run})
+	err := r.ensureRoutedProxyAddress(context.Background())
+	if !errors.Is(err, tc.want) || f.adds != tc.adds || f.reads != tc.reads {
+		t.Fatalf("address error=%v, adds=%d, verification reads=%d; want %v, %d, %d", err, f.adds, f.reads, tc.want, tc.adds, tc.reads)
+	}
+}
+
+type proxyAddressFixture struct {
+	t           *testing.T
+	scenario    string
+	adds, reads int
+}
+
+func (f *proxyAddressFixture) run(_ context.Context, _ int, cmd string, args []string) (host.Result, error) {
+	const address = "1: lo inet " + sandboxRoutedProxyIPv4 + "/32 scope host lo"
+	switch {
+	case cmd == "ip" && slices.Equal(args, []string{"-o", "-4", "address", "show"}):
+		if f.scenario == "other-interface" {
+			return host.Result{Stdout: strings.ReplaceAll(address, "lo", "eth0")}, nil
+		}
+	case cmd == "sudo" && slices.Equal(args, []string{"-n", "--", "ip", "address", "add", sandboxRoutedProxyIPv4 + "/32", "dev", "lo"}):
+		f.adds++
+		if f.scenario == "lost-add-reply" || f.scenario == "failed-add" {
+			return host.Result{}, core.ErrRuntimeUnavailable
+		}
+	case cmd == "ip" && slices.Equal(args, []string{"-o", "-4", "address", "show", "dev", "lo"}):
+		f.reads++
+		switch f.scenario {
+		case "cannot-confirm":
+			return host.Result{}, core.ErrRuntimeUnavailable
+		case "lost-add-reply":
+			return host.Result{Stdout: address}, nil
+		}
+	default:
+		f.t.Fatalf("unexpected network change %s %v", cmd, args)
+	}
+	return host.Result{}, nil
 }
