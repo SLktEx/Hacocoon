@@ -56,7 +56,11 @@ function createReview(vscode, { spawn = childProcess.spawn, platform = process.p
       void vscode.window.showErrorMessage('Hacocoon review requires a supported local installation and valid request.');
       return;
     }
-    if (active) { active.panel.reveal(); if (requestID) active.select(requestID); return active.panel; }
+    if (active) {
+      active.panel.reveal();
+      if (requestID) active.select(requestID);
+      return active.panel;
+    }
     const panel = vscode.window.createWebviewPanel('hacocoon.approval', 'Hacocoon Approval', vscode.ViewColumn.Active,
       { enableScripts: true, enableCommandUris: false, localResourceRoots: [] });
     let child, exited = false, closed = false, ready = false, inflight, selected, sequence = 0;
@@ -146,9 +150,10 @@ function createReview(vscode, { spawn = childProcess.spawn, platform = process.p
         buffer += data;
         if (Buffer.byteLength(buffer) > 256 * 1024) { fail(); return; }
         let at;
-        while (!closed && (at = buffer.indexOf('\n')) !== -1) {
+        while ((at = buffer.indexOf('\n')) !== -1) {
           const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);
           try { receive(JSON.parse(line)); } catch (_) { fail(); }
+          if (closed) return;
         }
       });
       child.stderr.on('data', data => { stderrBytes += Buffer.byteLength(data); if (stderrBytes > 16 * 1024) fail(); });

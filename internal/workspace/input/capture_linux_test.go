@@ -37,6 +37,11 @@ func checkoutFixture(t *testing.T) string {
 func extractFixture(t *testing.T, input io.Reader) string {
 	t.Helper()
 	dest := t.TempDir()
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
 	r := tar.NewReader(input)
 	for {
 		h, err := r.Next()
@@ -46,10 +51,9 @@ func extractFixture(t *testing.T, input io.Reader) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := filepath.Join(dest, strings.TrimPrefix(h.Name, "tree"))
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(name, 0700); err != nil {
+			if err := root.MkdirAll(h.Name, 0700); err != nil {
 				t.Fatal(err)
 			}
 		case tar.TypeReg:
@@ -57,14 +61,14 @@ func extractFixture(t *testing.T, input io.Reader) string {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = os.WriteFile(name, raw, 0600); err != nil {
+			if err = root.WriteFile(h.Name, raw, 0600); err != nil {
 				t.Fatal(err)
 			}
 		default:
 			t.Fatal("unexpected fixture entry", h.Name)
 		}
 	}
-	return dest
+	return filepath.Join(dest, "tree")
 }
 
 func TestCaptureIndependentGitStateWithoutHostConfiguration(t *testing.T) {

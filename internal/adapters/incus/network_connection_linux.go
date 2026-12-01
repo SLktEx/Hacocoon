@@ -66,8 +66,12 @@ func (r *Runtime) DialEnvironmentTCP(ctx context.Context, ref, instance, address
 	return r.dialEnvironmentAddress(ctx, ref, instance, "tcp", address, port)
 }
 
+func validNetworkTransport(protocol string, port int) bool {
+	return (protocol == "tcp" || protocol == "udp") && port >= 1 && port <= 65535
+}
+
 func (r *Runtime) dialEnvironmentAddress(ctx context.Context, ref, instance, protocol, address string, port int) (net.Conn, error) {
-	if protocol != "tcp" && protocol != "udp" || port < 1 || port > 65535 {
+	if !validNetworkTransport(protocol, port) {
 		return nil, core.ErrInvalidArgument
 	}
 	if err := r.VerifyEnvironmentIdentity(ctx, ref, instance); err != nil {
@@ -159,65 +163,7 @@ func dialNetworkNamespaceAddress(ctx context.Context, namespace int, protocol, a
 			done <- result{err: err}
 			return
 		}
-		kind := unix.SOCK_STREAM
-		if protocol == "udp" {
-			kind = unix.SOCK_DGRAM
-		}
-		family := unix.AF_INET
-		if ip.Is6() {
-			family = unix.AF_INET6
-		}
-		fd, err := unix.Socket(family, kind|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC, 0)
-		if err != nil {
-			done <- result{err: err}
-			return
-		}
-		file := os.NewFile(uintptr(fd), "network-connection")
-		defer file.Close()
-		var destination unix.Sockaddr = &unix.SockaddrInet6{Port: port, Addr: ip.As16()}
-		if ip.Is4() {
-			destination = &unix.SockaddrInet4{Port: port, Addr: ip.As4()}
-		}
-		err = unix.Connect(fd, destination)
-		if errors.Is(err, unix.EINPROGRESS) {
-			deadline := time.Now().Add(10 * time.Second)
-			for {
-				if err = ctx.Err(); err != nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					err = context.DeadlineExceeded
-					break
-				}
-				poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
-				n, pollErr := unix.Poll(poll, 100)
-				if errors.Is(pollErr, unix.EINTR) {
-					continue
-				}
-				if pollErr != nil {
-					err = pollErr
-					break
-				}
-				if n == 0 {
-					continue
-				}
-				code, getErr := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ERROR)
-				err = getErr
-				if err == nil && code != 0 {
-					err = unix.Errno(code)
-				}
-				break
-			}
-		}
-		if err != nil {
-			done <- result{err: err}
-			return
-		}
-		if err = ctx.Err(); err != nil {
-			done <- result{err: err}
-			return
-		}
-		conn, err := net.FileConn(file)
+		conn, err := dialSocketInCurrentNamespace(ctx, protocol, netip.AddrPortFrom(ip, uint16(port)))
 		done <- result{conn: conn, err: err}
 	}()
 	// Waiting keeps namespace alive until the dedicated thread finishes. The
@@ -227,6 +173,73 @@ func dialNetworkNamespaceAddress(ctx context.Context, namespace int, protocol, a
 		return nil, fmt.Errorf("open destination namespace connection: %w", resultValue.err)
 	}
 	return resultValue.conn, nil
+}
+
+// The caller has already entered the verified namespace on a locked OS thread.
+// Keep socket creation and connect synchronous on that thread.
+func dialSocketInCurrentNamespace(ctx context.Context, protocol string, target netip.AddrPort) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	kind := unix.SOCK_STREAM
+	if protocol == "udp" {
+		kind = unix.SOCK_DGRAM
+	}
+	ip, port := target.Addr(), int(target.Port())
+	family := unix.AF_INET6
+	var destination unix.Sockaddr = &unix.SockaddrInet6{Port: port, Addr: ip.As16()}
+	if ip.Is4() {
+		family = unix.AF_INET
+		destination = &unix.SockaddrInet4{Port: port, Addr: ip.As4()}
+	}
+	fd, err := unix.Socket(family, kind|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), "network-connection")
+	defer func() { _ = file.Close() }()
+	err = unix.Connect(fd, destination)
+	if errors.Is(err, unix.EINPROGRESS) {
+		err = waitNetworkConnect(ctx, fd)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return net.FileConn(file)
+}
+
+func waitNetworkConnect(ctx context.Context, fd int) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return context.DeadlineExceeded
+		}
+		poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
+		n, err := unix.Poll(poll, 100)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+		code, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ERROR)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return unix.Errno(code)
+		}
+		return nil
+	}
 }
 
 // HostNetworkAddress permits explicitly registered loopback services and
@@ -242,7 +255,7 @@ func (r *Runtime) HostNetworkAddress(ctx context.Context, address netip.Addr) er
 // Later installation of a more-specific Env bridge route cannot redirect an
 // existing UDP association into that new managed network.
 func (r *Runtime) DialDevelopmentNetwork(ctx context.Context, address netip.Addr, protocol string, port int, selectedHost bool) (net.Conn, error) {
-	if protocol != "tcp" && protocol != "udp" || port < 1 || port > 65535 {
+	if !validNetworkTransport(protocol, port) {
 		return nil, core.ErrInvalidArgument
 	}
 	validate := r.ExternalNetworkAddress

@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from ci_report import write_report
+
 SCALAR = re.compile(r"[A-Za-z0-9_. /:+()-]{0,512}\Z")
 
 
@@ -68,8 +70,7 @@ def main():
             "networks": inventory(["incus", "network", "list", "--project=default", "--format=json"], ["name", "type", "status"]),
             "storage": inventory(["incus", "storage", "list", "--format=json"], ["name", "driver", "status"]),
         }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(data, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
+    write_report(args.output, data)
 
 
 if __name__ == "__main__":

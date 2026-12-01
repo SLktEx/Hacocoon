@@ -75,9 +75,9 @@ class HostToolingTests(unittest.TestCase):
                     os.link(outside, target)
                 elif kind == "writable":
                     Path(target).write_bytes(b"keep")
-                    os.chmod(target, 0o666)
+                    os.chmod(target, 0o620)
                 elif kind == "parent-writable":
-                    os.chmod(parent, 0o777)
+                    os.chmod(parent, 0o720)
                 with self.assertRaises((ValueError, OSError)):
                     tooling.publish(target, b"keep", 0o755)
                 self.assertEqual(Path(outside).read_bytes(), b"keep")

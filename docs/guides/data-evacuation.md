@@ -108,7 +108,9 @@ Do not put credentials or configuration contents into this file.
 For each retained item, capture/restore using the existing procedures and scan both
 trees with `evacuation_compare.py scan` below. Set `source_manifest` and
 `restored_manifest` to the resulting files. Paths are relative to `selection.json`
-unless absolute; the two Hosts need not be online together. Then run:
+unless absolute. Keep manifest files in the selection directory or its subdirectories.
+For files kept elsewhere, pass their reviewed directory with `--manifest-root DIR`
+(repeatable). Both Hosts can be offline during comparison. Run:
 
 ```bash
 python3 tools/evacuation_selection.py report selection.json > selection-report.json

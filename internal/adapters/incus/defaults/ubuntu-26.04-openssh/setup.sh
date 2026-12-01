@@ -26,7 +26,7 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' 0 HUP INT TERM
 archive="$tmp_dir/nerdctl-full.tar.gz"
 
-curl --fail --location --silent --show-error --retry 3 \
+curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 3 \
   --output "$archive" \
   "https://github.com/containerd/nerdctl/releases/download/v${NERDCTL_VERSION}/nerdctl-full-${NERDCTL_VERSION}-linux-${NERDCTL_ARCH}.tar.gz"
 printf '%s  %s\n' "$NERDCTL_SHA256" "$archive" | sha256sum -c -

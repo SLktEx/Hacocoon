@@ -53,21 +53,30 @@ for name in haco haco-controller haco-vscode haco-agent-host haco-notify; do
   test -x "$bin/$name"
 done
 
+# These three process fixtures intentionally clear the environment and verify
+# exact stderr. Instrumented Go binaries warn when GOCOVERDIR is absent.
+strict_bin="$bin"
+if [[ -n "${GOCOVERDIR:-}" ]]; then
+  strict_bin="$root/uninstrumented"
+  mkdir "$strict_bin"
+  go build -cover=false -o "$strict_bin/" ./cmd/haco ./cmd/haco-controller
+fi
+
 # Build with the normal Go cache; isolate HOME only for product execution.
 # Go module directories are read-only and must not become disposable user data.
 export HOME="$root/home"
 
 # Refuse missing Standard-egress prerequisites through the shipped process
 # before any socket-dependent fixture. The child cannot find Host commands.
-python3 "$(dirname "$0")/controller_startup.py" "$bin/haco-controller"
+python3 "$(dirname "$0")/controller_startup.py" "$strict_bin/haco-controller"
 
 # Exercise Main's actual SIGINT/SIGTERM handling with read-only ping readiness,
 # empty provider state, exact endpoint absence and retained private data.
-python3 "$(dirname "$0")/controller_signals.py" "$bin/haco-controller"
+python3 "$(dirname "$0")/controller_signals.py" "$strict_bin/haco-controller"
 
 # Exercise the shipped executable-name login routes before any controller is
 # available. The fixture owns its isolated environment and never changes users.
-python3 "$(dirname "$0")/login.py" "$bin/haco"
+python3 "$(dirname "$0")/login.py" "$strict_bin/haco"
 
 # Only the executable entrypoint owns logging setup. Invalid configuration
 # must fail once, without a package initializer silently selecting defaults.

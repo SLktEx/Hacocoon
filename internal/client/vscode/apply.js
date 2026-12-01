@@ -18,7 +18,7 @@ function readFile(parent, name) {
   catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   try {
     const st = fs.fstatSync(fd);
-    if (!st.isFile() || st.nlink !== 1 || st.size > 2 * 1024 * 1024) throw Error('unsafe file');
+    if (!st.isFile() || st.nlink !== 1 || st.size > 2 * 1024 * 1024) throw new Error('unsafe file');
     return fs.readFileSync(fd, 'utf8');
   } finally { fs.closeSync(fd); }
 }
@@ -32,31 +32,36 @@ function settings(home, desired) {
     if (body && body.startsWith(marker)) {
       const newline = body.indexOf('\n');
       keys = JSON.parse(body.slice(marker.length, newline)); body = body.slice(newline + 1);
-      if (!Array.isArray(keys) || keys.some(k => typeof k !== 'string')) throw Error('invalid ownership');
+      if (!Array.isArray(keys) || keys.some(k => typeof k !== 'string')) throw new Error('invalid ownership');
     }
     const current = body && body.trim() ? JSON.parse(body) : {};
-    if (!current || typeof current !== 'object' || Array.isArray(current)) throw Error('invalid settings');
+    if (!current || typeof current !== 'object' || Array.isArray(current)) throw new Error('invalid settings');
     for (const k of keys) delete current[k];
     // defineProperty treats __proto__ as a setting name, never as a prototype.
     for (const [k, v] of Object.entries(desired)) Object.defineProperty(current, k, {value: v, enumerable: true, configurable: true, writable: true});
     const next = marker + JSON.stringify(Object.keys(desired)) + '\n' + JSON.stringify(current, null, 2) + '\n';
     const temp = `/proc/self/fd/${fd}/.haco-${crypto.randomBytes(16).toString('hex')}`;
-    let file;
+    const file = fs.openSync(temp, C.O_WRONLY | C.O_CREAT | C.O_EXCL, 0o600);
     try {
-      file = fs.openSync(temp, C.O_WRONLY | C.O_CREAT | C.O_EXCL, 0o600);
-      fs.writeFileSync(file, next); fs.fsyncSync(file); fs.closeSync(file); file = undefined;
-      if (readFile(fd, 'settings.json') !== old) throw Error('settings changed');
-      fs.renameSync(temp, `/proc/self/fd/${fd}/settings.json`); fs.fsyncSync(fd);
-    } finally {
-      if (file !== undefined) fs.closeSync(file);
-      try { fs.unlinkSync(temp); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      try {
+        fs.writeFileSync(file, next);
+        fs.fsyncSync(file);
+      } finally {
+        fs.closeSync(file);
+      }
+      if (readFile(fd, 'settings.json') !== old) throw new Error('settings changed');
+      fs.renameSync(temp, `/proc/self/fd/${fd}/settings.json`);
+    } catch (error) {
+      fs.rmSync(temp, {force: true});
+      throw error;
     }
+    fs.fsyncSync(fd);
   } finally { for (const fd of handles.reverse()) fs.closeSync(fd); }
 }
 
 function apply(input) {
   const plan = JSON.parse(input);
-  if (!plan.settings || typeof plan.settings !== 'object' || Array.isArray(plan.settings) || !Array.isArray(plan.install)) throw Error('invalid plan');
+  if (!plan.settings || typeof plan.settings !== 'object' || Array.isArray(plan.settings) || !Array.isArray(plan.install)) throw new Error('invalid plan');
   const home = require('os').homedir();
   // Serialize Hacocoon applications with an OS-owned advisory lock in the caller.
   settings(home, plan.settings);
@@ -67,18 +72,18 @@ function apply(input) {
       encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe']
     });
-    if (r.error || r.status !== 0) throw Error('extension CLI failed');
+    if (r.error || r.status !== 0) throw new Error('extension CLI failed');
     return r.stdout;
   }
   for (const e of plan.install) {
-    if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(e.id) || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/.test(e.version)) throw Error('invalid extension');
+    if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(e.id) || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(e.version)) throw new Error('invalid extension');
     const args = ['--install-extension', `${e.id}@${e.version}`, '--do-not-include-pack-dependencies', '--do-not-sync'];
     if (e.preRelease) args.push('--pre-release');
     run(args);
   }
   if (plan.install.length) {
     const actual = new Set(run(['--list-extensions', '--show-versions']).split(/\r?\n/).map(s => s.trim().toLowerCase()));
-    if (plan.install.some(e => !actual.has(`${e.id}@${e.version}`.toLowerCase()))) throw Error('extension version mismatch');
+    if (plan.install.some(e => !actual.has(`${e.id}@${e.version}`.toLowerCase()))) throw new Error('extension version mismatch');
   }
   process.stdout.write('haco-vscode-applied\n');
 }
@@ -91,12 +96,12 @@ function lockedApply(input) {
     dir = directory(home, '.vscode-server');
     lock = fs.openSync(`/proc/self/fd/${dir}/.haco-apply.lock`, C.O_RDWR | C.O_CREAT | C.O_NOFOLLOW | C.O_NONBLOCK, 0o600);
     const st = fs.fstatSync(lock);
-    if (!st.isFile() || st.nlink !== 1) throw Error('unsafe lock');
+    if (!st.isFile() || st.nlink !== 1) throw new Error('unsafe lock');
     const r = cp.spawnSync('/usr/bin/flock', ['-x', '-w', '120', '/proc/self/fd/3', process.execPath, '-e', process._eval, 'locked'], {
       input, encoding: 'utf8', timeout: 14 * 60 * 1000, maxBuffer: 8192,
       stdio: ['pipe', 'pipe', 'pipe', lock]
     });
-    if (r.error || r.status !== 0 || r.stdout !== 'haco-vscode-applied\n') throw Error('application failed');
+    if (r.error || r.status !== 0 || r.stdout !== 'haco-vscode-applied\n') throw new Error('application failed');
     process.stdout.write(r.stdout);
   } finally {
     if (lock !== undefined) fs.closeSync(lock);

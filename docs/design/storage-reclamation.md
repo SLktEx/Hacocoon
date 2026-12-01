@@ -156,7 +156,14 @@ Its cleared-environment subprocess has a six-minute bound; output is bounded
 to 4 KiB and must be a valid typed report. Missing/failed/unknown Linux completion
 prevents Windows shutdown. The worker has a ten-minute bound.
 
-The launcher pins its own executable and starts only its fixed worker mode with
+When the caller's immediate Windows Job disallows both explicit and silent breakaway,
+Task Scheduler owns the continuation. Normal Windows enrollment registers one
+on-demand, interactive-user action for this installation. The worker sends its
+readiness over a user-only pipe for the prepared operation. A dispatch failure
+leaves the operation available for inspection. [ADR 0115](../adr/0115-windows-reclamation-worker-ownership.md)
+describes ownership, removal and coexistence with existing installs.
+
+For the direct route the launcher pins its own executable and starts only its fixed worker mode with
 explicit Job breakaway, no console, NUL input/error, an OS-selected working directory
 and cleared environment. Readiness is exactly `RDY\n` plus EOF, after validation
 and before stop. The launcher waits at most three minutes; cancellation closes

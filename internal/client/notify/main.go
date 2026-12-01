@@ -24,6 +24,7 @@ import (
 
 	"github.com/SLktEx/Hacocoon/internal/cli/ui"
 	"github.com/SLktEx/Hacocoon/internal/client/review"
+	"github.com/SLktEx/Hacocoon/internal/platform/wsl/systemdir"
 	"github.com/SLktEx/Hacocoon/pkg/interaction"
 	"github.com/SLktEx/Hacocoon/pkg/interactionhttp"
 )
@@ -87,16 +88,21 @@ type notifyState struct {
 	Failures     []failureNotice `json:"failure_notices,omitempty"`
 }
 
+type notifierPrograms struct {
+	powershell, notifySend string
+}
+
 func Main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := dispatch(ctx, os.Args[1:]); err != nil && !errors.Is(err, context.Canceled) {
+	programs := notifierPrograms{filepath.Join(systemdir.Path(), "WindowsPowerShell/v1.0/powershell.exe"), "/usr/bin/notify-send"}
+	if err := programs.dispatch(ctx, os.Args[1:]); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "haco-notify:", err)
 		os.Exit(1)
 	}
 }
 
-func dispatch(ctx context.Context, args []string) error {
+func (p notifierPrograms) dispatch(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: haco-notify <web|native> [options]")
 	}
@@ -104,7 +110,7 @@ func dispatch(ctx context.Context, args []string) error {
 	case "web":
 		return webCommand(ctx, args[1:])
 	case "native":
-		return nativeCommand(ctx, args[1:])
+		return p.nativeCommand(ctx, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
@@ -163,7 +169,7 @@ func webCommand(ctx context.Context, args []string) error {
 	return err
 }
 
-func nativeCommand(ctx context.Context, args []string) error {
+func (p notifierPrograms) nativeCommand(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("native", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	statePath := fs.String("state", defaultStatePath(), "cursor/dedup state file")
@@ -183,7 +189,7 @@ func nativeCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	presenter, err := chooseNotifier(*backend)
+	presenter, err := p.chooseNotifier(*backend)
 	if err != nil {
 		return err
 	}
@@ -281,36 +287,39 @@ func runNativeWithStart(ctx context.Context, reader batchReader, presenter notif
 	}
 }
 
-func chooseNotifier(backend string) (notifier, error) {
+func (p notifierPrograms) chooseNotifier(backend string) (notifier, error) {
 	switch strings.ToLower(strings.TrimSpace(backend)) {
 	case "auto":
 		if strings.TrimSpace(os.Getenv("WSL_DISTRO_NAME")) != "" {
-			if _, err := exec.LookPath("powershell.exe"); err == nil {
-				return windowsNotifier(), nil
+			if _, err := exec.LookPath(p.powershell); err == nil {
+				return windowsNotifier(p.powershell), nil
 			}
 		}
 		if runtime.GOOS == "linux" {
-			if _, err := exec.LookPath("notify-send"); err == nil {
-				return linuxNotifier(), nil
+			if _, err := exec.LookPath(p.notifySend); err == nil {
+				return linuxNotifier(p.notifySend), nil
 			}
 		}
 		return nil, errors.New("no supported native notification backend found")
 	case "windows":
-		if _, err := exec.LookPath("powershell.exe"); err != nil {
+		if _, err := exec.LookPath(p.powershell); err != nil {
 			return nil, fmt.Errorf("powershell.exe not found: %w", err)
 		}
-		return windowsNotifier(), nil
+		return windowsNotifier(p.powershell), nil
 	case "linux":
-		if _, err := exec.LookPath("notify-send"); err != nil {
+		if _, err := exec.LookPath(p.notifySend); err != nil {
 			return nil, fmt.Errorf("notify-send not found: %w", err)
 		}
-		return linuxNotifier(), nil
+		return linuxNotifier(p.notifySend), nil
 	default:
 		return nil, interaction.ErrInvalidArgument
 	}
 }
 
-type windowsReviewNotifier struct{ commandNotifier }
+type windowsReviewNotifier struct {
+	commandNotifier
+	powershell string
+}
 
 func (n windowsReviewNotifier) NotifyReview(ctx context.Context, title, body, request string) error {
 	if _, err := desktopreview.URI(os.Getenv("WSL_DISTRO_NAME"), request); err != nil {
@@ -318,19 +327,19 @@ func (n windowsReviewNotifier) NotifyReview(ctx context.Context, title, body, re
 	}
 	script := windowsReviewToastScript(title, body, os.Getenv("WSL_DISTRO_NAME"), request)
 	command := commandNotifier{command: func(ctx context.Context, _, _ string) *exec.Cmd {
-		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(script))
+		return exec.CommandContext(ctx, n.powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(script))
 	}}
 	return command.Notify(ctx, title, body)
 }
-func windowsNotifier() notifier {
+func windowsNotifier(powershell string) notifier {
 	return windowsReviewNotifier{commandNotifier{command: func(ctx context.Context, title, body string) *exec.Cmd {
-		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(windowsReviewToastScript(title, body, os.Getenv("WSL_DISTRO_NAME"), "")))
-	}}}
+		return exec.CommandContext(ctx, powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(windowsReviewToastScript(title, body, os.Getenv("WSL_DISTRO_NAME"), "")))
+	}}, powershell}
 }
 
-func linuxNotifier() notifier {
+func linuxNotifier(notifySend string) notifier {
 	return commandNotifier{command: func(ctx context.Context, title, body string) *exec.Cmd {
-		return exec.CommandContext(ctx, "notify-send", "--app-name=Hacocoon", title, body)
+		return exec.CommandContext(ctx, notifySend, "--app-name=Hacocoon", title, body)
 	}}
 }
 

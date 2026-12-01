@@ -42,7 +42,22 @@ func PrepareWorker(ctx context.Context, registrationID string) (PreparedStatus, 
 	if err != nil {
 		return PreparedStatus{}, targetStage("registration", err)
 	}
-	intent, err := r.prepareContinuationVersion(ctx, 2)
+	return prepareWorkerIntent(ctx, requiresScheduledWorker(0), func(ctx context.Context) error {
+		return installedWorkerTask(ctx, r.ID, taskVerify)
+	}, r.prepareContinuationVersion)
+}
+
+func prepareWorkerIntent(ctx context.Context, restricted bool, verify func(context.Context) error,
+	prepare func(context.Context, int) (operationRecord, error),
+) (PreparedStatus, error) {
+	// Check the required installer-owned action before creating pending evidence.
+	// Launch checks it again and will never register or substitute a task.
+	if restricted {
+		if err := verify(ctx); err != nil {
+			return PreparedStatus{}, targetStage("enrollment", err)
+		}
+	}
+	intent, err := prepare(ctx, 2)
 	if err != nil {
 		return PreparedStatus{}, err
 	}
@@ -51,7 +66,7 @@ func PrepareWorker(ctx context.Context, registrationID string) (PreparedStatus, 
 
 // LaunchPreparedWorker launches this helper's fixed worker mode, not a caller
 // executable or command. A PID reports dispatch only; the durable record owns
-// completion. No retry or fallback to a child tied to the caller's Job is allowed.
+// completion. Choose an independent owner before dispatch and never retry a launch.
 func LaunchPreparedWorker(ctx context.Context, registrationID, operationID string) (pid int, err error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -69,6 +84,9 @@ func LaunchPreparedWorker(ctx context.Context, registrationID, operationID strin
 		return 0, &workerLaunchError{stage: "pin_executable", err: err}
 	}
 	defer func() { err = errors.Join(err, pin.Close()) }()
+	if requiresScheduledWorker(0) {
+		return launchScheduledWorker(ctx, r, o, executable, workerTask)
+	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return 0, err
@@ -114,7 +132,7 @@ func LaunchPreparedWorker(ctx context.Context, registrationID, operationID strin
 }
 
 // requireIndependentWorker refuses an attached console before any WSL access.
-// Launch still requires explicit Job breakaway. A remaining outer Job may end
+// Direct launch still requires explicit Job breakaway. A remaining outer Job may end
 // this worker; durable pending evidence must survive rather than imply success.
 // Saved enrollment and the exact operation remain the mutation authority.
 func requireIndependentWorker() error {

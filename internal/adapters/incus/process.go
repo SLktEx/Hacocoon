@@ -22,27 +22,19 @@ func (r *Runtime) ExecEnvironmentStream(ctx context.Context, ref string, request
 	if err != nil {
 		return core.ExecutionResult{}, err
 	}
-	mode := "--force-noninteractive"
-	if request.TTY {
-		mode = "--force-interactive"
+	metadata := core.TerminalMetadataFromContext(ctx)
+	options, err := processTerminalOptions(request.TTY, metadata)
+	if err != nil {
+		return core.ExecutionResult{}, err
 	}
 	// Insert only trusted adapter options before the command's explicit separator.
-	options := []string{mode}
-	metadata := core.TerminalMetadataFromContext(ctx)
-	if request.TTY {
-		if metadata.Columns < 1 || metadata.Rows < 1 {
-			return core.ExecutionResult{}, core.ErrInvalidArgument
-		}
-		if metadata.Term != "" {
-			options = append(options, "--env", "TERM="+metadata.Term)
-		}
-		if metadata.ColorTerm != "" {
-			options = append(options, "--env", "COLORTERM="+metadata.ColorTerm)
-		}
-	}
 	separator := len(args) - len(request.Argv) - 1
 	args = append(append(append([]string(nil), args[:separator]...), options...), args[separator:]...)
-	cmd := exec.CommandContext(ctx, "incus", args...)
+	program, err := incusProcessExecutable()
+	if err != nil {
+		return core.ExecutionResult{ExitCode: -1}, err
+	}
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 5 * time.Second
 	if request.TTY {
@@ -58,6 +50,23 @@ func (r *Runtime) ExecEnvironmentStream(ctx context.Context, ref string, request
 		return core.ExecutionResult{ExitCode: exit.ExitCode()}, err
 	}
 	return core.ExecutionResult{ExitCode: -1}, err
+}
+
+func processTerminalOptions(tty bool, metadata core.TerminalMetadata) ([]string, error) {
+	if !tty {
+		return []string{"--force-noninteractive"}, nil
+	}
+	if metadata.Columns < 1 || metadata.Rows < 1 {
+		return nil, core.ErrInvalidArgument
+	}
+	options := []string{"--force-interactive"}
+	if metadata.Term != "" {
+		options = append(options, "--env", "TERM="+metadata.Term)
+	}
+	if metadata.ColorTerm != "" {
+		options = append(options, "--env", "COLORTERM="+metadata.ColorTerm)
+	}
+	return options, nil
 }
 
 func (r *Runtime) executionArgs(ref, cwd string, argv []string) ([]string, error) {

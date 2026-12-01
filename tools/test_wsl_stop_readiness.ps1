@@ -11,7 +11,11 @@ foreach ($node in $ast.EndBlock.Statements) {
     }
 }
 function Get-InstalledDistros { return $script:registered }
-function Start-Sleep { param([int]$Milliseconds); $script:delays++ }
+function Wait-TestPollDelay([int]$Milliseconds) {
+    if ($Milliseconds -ne 250) { throw 'Unexpected WSL stop poll interval' }
+    $script:delays++
+}
+Set-Alias -Name Start-Sleep -Value Wait-TestPollDelay -Scope Local
 function Invoke-WslCapture([string[]]$Arguments) {
     if (($Arguments -join ' ') -cne '--list --running --quiet') { throw 'Unexpected native mutation/probe' }
     $script:observations++
@@ -30,9 +34,9 @@ foreach ($case in @(
     $script:responses = @($case.States | ForEach-Object { [pscustomobject]@{ ExitCode = $case.Exit; Stdout = $_ } })
     $script:observations = 0
     $script:delays = 0
-    $passed = $false
-    try { Wait-WslStopped 'Hacocoon'; $passed = $true } catch { }
-    if ($passed -ne $case.Pass -or $script:observations -ne $case.Calls) { throw 'WSL stop readiness contract failed' }
+    $failure = $null
+    try { Wait-WslStopped 'Hacocoon' } catch { $failure = $_ }
+    if (($null -eq $failure) -ne $case.Pass -or $script:observations -ne $case.Calls) { throw 'WSL stop readiness contract failed' }
     if ($script:delays -gt 119) { throw 'Unbounded WSL stop polling' }
 }
 Write-Host 'PASS: WSL stop readiness requires successful positive absence observations'

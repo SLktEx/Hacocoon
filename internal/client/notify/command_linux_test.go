@@ -33,6 +33,11 @@ type notifyCommandController struct {
 	offsets []int64
 }
 
+func fixturePrograms() notifierPrograms {
+	bin := os.Getenv("PATH")
+	return notifierPrograms{filepath.Join(bin, "powershell.exe"), filepath.Join(bin, "notify-send")}
+}
+
 func notifyCommandFixture(t *testing.T) (*notifyCommandController, string, string) {
 	t.Helper()
 	home := t.TempDir()
@@ -92,12 +97,29 @@ func notifyCommandFixture(t *testing.T) (*notifyCommandController, string, strin
 	return state, home, capture
 }
 
+func TestMainReportsUnknownCommand(t *testing.T) {
+	if os.Getenv("HACO_NOTIFY_MAIN_TEST") == "1" {
+		os.Args = []string{"haco-notify", "unknown"}
+		Main()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainReportsUnknownCommand$")
+	cmd.Env = append(os.Environ(), "HACO_NOTIFY_MAIN_TEST=1")
+	output, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 ||
+		!strings.Contains(string(output), `haco-notify: unknown command "unknown"`) {
+		t.Fatalf("unexpected command failure: %v, %s", err, output)
+	}
+}
+
 func TestNativeCommandUsesControllerAndPersistsDelivery(t *testing.T) {
 	state, _, capture := notifyCommandFixture(t)
-	original := os.Args
-	os.Args = []string{"haco-notify", "native", "--once"}
-	defer func() { os.Args = original }()
-	Main()
+	if err := fixturePrograms().dispatch(context.Background(), []string{"native", "--once"}); err != nil {
+		t.Fatal(err)
+	}
 	first, err := os.ReadFile(capture)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +128,7 @@ func TestNativeCommandUsesControllerAndPersistsDelivery(t *testing.T) {
 	if string(first) != want {
 		t.Fatal("notification exposed private fields or changed argv", string(first))
 	}
-	if err := dispatch(context.Background(), []string{"native", "--once", "--backend", "linux"}); err != nil {
+	if err := fixturePrograms().dispatch(context.Background(), []string{"native", "--once", "--backend", "linux"}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := os.ReadFile(capture)
@@ -132,7 +154,7 @@ func TestNativeCommandFailureRetainsCursorForRetry(t *testing.T) {
 			args := []string{"native", "--once", "--state", path}
 			if mode == "from-now" {
 				args = append(args, "--from-now")
-				if err := dispatch(context.Background(), args); err != nil {
+				if err := fixturePrograms().dispatch(context.Background(), args); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := os.Stat(capture); !errors.Is(err, os.ErrNotExist) {
@@ -154,7 +176,7 @@ func TestNativeCommandFailureRetainsCursorForRetry(t *testing.T) {
 			} else if err := os.WriteFile(filepath.Join(home, "bin", "notify-send"), []byte("#!/bin/sh\necho PRIVATE_SUBPROCESS_DETAIL >&2\nexit 7\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := dispatch(context.Background(), args); err == nil || strings.Contains(err.Error(), "PRIVATE") {
+			if err := fixturePrograms().dispatch(context.Background(), args); err == nil || strings.Contains(err.Error(), "PRIVATE") {
 				t.Fatal("private failure exposed or reported successful", err)
 			}
 			saved, err := loadState(path)
@@ -167,7 +189,7 @@ func TestNativeCommandFailureRetainsCursorForRetry(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(home, "bin", "notify-send"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := dispatch(context.Background(), args); err != nil {
+			if err := fixturePrograms().dispatch(context.Background(), args); err != nil {
 				t.Fatal("retry failed", err)
 			}
 			saved, err = loadState(path)
@@ -184,13 +206,13 @@ func TestNotifyCommandRejectsInvalidInvocationBeforeSubscription(t *testing.T) {
 		nil, {"unknown"}, {"native", "--bad"}, {"native", "extra"}, {"native", "--poll", "1ms"}, {"native", "--backend", "unknown"},
 		{"web", "--bad"}, {"web", "extra"}, {"web", "--listen", "0.0.0.0:1"},
 	} {
-		if err := dispatch(context.Background(), args); err == nil {
+		if err := fixturePrograms().dispatch(context.Background(), args); err == nil {
 			t.Fatal("invalid invocation accepted", args)
 		}
 	}
 	t.Setenv("HACO_CLIENT_MODE", "invalid")
 	for _, args := range [][]string{{"web"}, {"native", "--once"}} {
-		if err := dispatch(context.Background(), args); err == nil {
+		if err := fixturePrograms().dispatch(context.Background(), args); err == nil {
 			t.Fatal("invalid reader configuration accepted")
 		}
 	}
@@ -224,7 +246,7 @@ func TestNativeBackendSelectionAndIsolatedWindowsArguments(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			presenter, err := chooseNotifier(backend)
+			presenter, err := fixturePrograms().chooseNotifier(backend)
 			if strings.HasPrefix(mode, "missing-") {
 				if err == nil || presenter != nil {
 					t.Fatal("missing backend selected", presenter, err)
@@ -299,7 +321,7 @@ func TestWebCommandDoesNotAnnounceFailedListener(t *testing.T) {
 	defer func() { os.Stdout = original }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := dispatch(ctx, []string{"web", "--listen", listener.Addr().String()}); err == nil {
+	if err := fixturePrograms().dispatch(ctx, []string{"web", "--listen", listener.Addr().String()}); err == nil {
 		t.Fatal("occupied listener reported success")
 	}
 	data, err := os.ReadFile(output.Name())
@@ -324,7 +346,7 @@ func TestWebCommandPublishesBoundEndpointAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- dispatch(ctx, []string{"web", "--listen", "127.0.0.1:0"}) }()
+	go func() { done <- fixturePrograms().dispatch(ctx, []string{"web", "--listen", "127.0.0.1:0"}) }()
 	line, err := bufio.NewReader(read).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
@@ -370,7 +392,7 @@ func TestWebCommandFailsWhenBoundEndpointCannotBeReported(t *testing.T) {
 	original := os.Stdout
 	os.Stdout = closed
 	defer func() { os.Stdout = original }()
-	if err := dispatch(context.Background(), []string{"web", "--listen", "127.0.0.1:0"}); err == nil {
+	if err := fixturePrograms().dispatch(context.Background(), []string{"web", "--listen", "127.0.0.1:0"}); err == nil {
 		t.Fatal("undiscoverable endpoint started successfully")
 	}
 }
