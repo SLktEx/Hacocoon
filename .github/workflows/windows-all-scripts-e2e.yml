@@ -258,6 +258,68 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  windows-release-upgrade:
+    needs: [windows-package]
+    runs-on: windows-2025
+    timeout-minutes: 65
+    steps:
+      - name: "[fixture] Checkout candidate"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "[infrastructure] Download shared Windows package"
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-e2e-package
+          path: ${{ runner.temp }}/windows-e2e-package
+
+      - name: "[infrastructure] Restore trusted Ubuntu 26.04 WSL image cache"
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/hacocoon-wsl-cache/ubuntu.wsl
+          key: hacocoon-wsl-${{ runner.os }}-${{ runner.arch }}-ubuntu-26.04-v1
+
+      - name: "[fixture] Stage release-equivalent installer package"
+        shell: pwsh
+        run: ./tools/stage_windows_installer_e2e.ps1
+
+      - name: "[fixture] Stage checksum-pinned public v0.62.0 Windows installer"
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'v0.62.0.zip'
+          $old = Join-Path $env:RUNNER_TEMP 'hacocoon-v0.62.0'
+          Invoke-WebRequest 'https://github.com/SLktEx/Hacocoon/releases/download/v0.62.0/hacocoon-windows-amd64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '6b9fc54d47f6a6649977547b2bb88ca858e09f8794a20a42871454a130f19c84') {
+            throw 'Public v0.62.0 Windows installer digest differs.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $old
+          $image = Join-Path $env:RUNNER_TEMP 'hacocoon-wsl-cache/ubuntu.wsl'
+          if (Test-Path -LiteralPath $image -PathType Leaf) { Copy-Item -LiteralPath $image -Destination $old }
+          python -m pip install --disable-pip-version-check --no-input "pywinpty==3.0.2"
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install ConPTY user-input driver.' }
+
+      - name: "[product] Install published v0.62.0 through its Windows BAT"
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/hacocoon-v0.62.0
+        run: python "$env:GITHUB_WORKSPACE/test/e2e/windows/install.py" --use-cached-wsl-image --fresh-only
+
+      - name: "[product] Upgrade populated v0.62.0 WSL installation in place"
+        shell: pwsh
+        run: ./tools/prepare_windows_reclamation_fixture.ps1 -UpgradePackageRoot "$env:RUNNER_TEMP/hacocoon-windows-amd64"
+
+      - name: "[fixture] Record bounded substrate evidence"
+        if: always()
+        run: python tools/ci_diagnostics.py --output ci-substrate.json
+      - name: "[infrastructure] Retain substrate evidence"
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-substrate-${{ github.job }}-${{ github.run_attempt }}
+          path: ci-substrate.json
+          if-no-files-found: error
+          retention-days: 30
+
   windows-egress:
     needs: [windows-package]
     runs-on: windows-2025
@@ -679,6 +741,7 @@ jobs:
       - windows-native-client-tests
       - windows-installer-component-tests
       - windows-installer-lifecycle
+      - windows-release-upgrade
       - windows-egress
       - windows-interop
       - windows-access
