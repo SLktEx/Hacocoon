@@ -37,7 +37,7 @@ func cacheCommandPeer(t *testing.T, steps []cacheExchange) *controlapi.Client {
 		calls++
 		local, peer := net.Pipe()
 		peers.Go(func() {
-			defer peer.Close()
+			defer func() { _ = peer.Close() }()
 			_ = peer.SetDeadline(time.Now().Add(5 * time.Second))
 			var request struct {
 				Method  string

@@ -65,8 +65,8 @@ func TestDownloadCannotSucceedWithoutReceiptAndCompleteLocalWrite(t *testing.T) 
 
 func TestDownloadWriterSplitsSingleLargeWriteWithoutChangingBytes(t *testing.T) {
 	peer, conn := net.Pipe()
-	defer peer.Close()
-	defer conn.Close()
+	defer func() { _ = peer.Close() }()
+	defer func() { _ = conn.Close() }()
 	var encoded bytes.Buffer
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

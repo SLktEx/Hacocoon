@@ -253,7 +253,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for profile in coverage.out coverage_cli.out coverage_windows.out coverage_incus.out; do test -s "$profile"; done
+          for profile in coverage.out coverage_cli.out coverage_windows.out coverage_incus.out coverage_incus_host.out; do test -s "$profile"; done
           go tool cover -func=coverage.out | tee coverage.txt
           total="$(tail -n 1 coverage.txt)"
           windows_total="$(go tool cover -func=coverage_windows.out | tail -n 1)"
