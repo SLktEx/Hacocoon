@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
@@ -60,7 +61,7 @@ Assert-ReclamationTaskSecurity ($base+'(A;;FR;;;'+$sid+')') $sid
 foreach($invalid in @(($base+'(A;;FR;;;BU)'),($base+'(A;;FA;;;BA)'),($base+'(A;ID;FR;;;'+$sid+')'),('O:SYD:(A;;FA;;;SY)(A;;FA;;;'+$sid+')'),('O:'+$sid+'D:(A;;FR;;;'+$sid+')(A;;FA;;;SY)'))) {
     $rejected=$false
     try { Assert-ReclamationTaskSecurity $invalid $sid } catch { $rejected=$true }
-    if(!$rejected) { throw 'Foreign or incomplete ACL accepted' }
+    if(-not $rejected) { throw 'Foreign or incomplete ACL accepted' }
 }`
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -70,53 +71,34 @@ foreach($invalid in @(($base+'(A;;FR;;;BU)'),($base+'(A;;FA;;;BA)'),($base+'(A;I
 	}
 }
 
-func TestEnrolledSchedulerRoundTrip(t *testing.T) {
-	reg, err := windows.GenerateGUID()
+func fixtureGUID(t *testing.T) windows.GUID {
+	t.Helper()
+	id, err := windows.GenerateGUID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := windows.GenerateGUID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	return id
+}
+
+func fixtureExecutable(t *testing.T) string {
+	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return exe
+}
+
+func TestEnrolledSchedulerRoundTrip(t *testing.T) {
+	reg := fixtureGUID(t)
+	op := fixtureGUID(t)
+	exe := fixtureExecutable(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	if err := invokeWorkerTask(ctx, reg, windows.GUID{}, exe, taskVerify); !errors.Is(err, errWorkerTaskMissing) {
 		t.Fatal("fresh fixture task identity was not absent", err)
 	}
-	// Only delete the uniquely generated task after proving that its
-	// principal, ACL and exact action still belong to this test binary.
-	t.Cleanup(func() {
-		cleanup, done := context.WithTimeout(context.Background(), 20*time.Second)
-		defer done()
-		err := invokeWorkerTask(cleanup, reg, windows.GUID{}, exe, taskVerify)
-		if errors.Is(err, errWorkerTaskMissing) {
-			return
-		}
-		if err != nil {
-			t.Error("cannot verify fixture task for cleanup", err)
-			return
-		}
-		user, err := windows.GetCurrentProcessToken().GetTokenUser()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		system, err := windows.GetSystemDirectory()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		id := strings.NewReplacer("{", "", "}", "", "-", "").Replace(reg.String())
-		name := "Hacocoon-Reclamation-" + user.User.Sid.String() + "-" + id
-		if err := exec.CommandContext(cleanup, filepath.Join(system, "schtasks.exe"), "/Delete", "/TN", name, "/F").Run(); err != nil {
-			t.Error("remove owned scheduler fixture", err)
-		}
-	})
+	t.Cleanup(func() { removeOwnedFixtureTask(t, reg, exe) })
 	for _, mode := range []workerTaskMode{taskEnroll, taskEnroll, taskVerify} {
 		if err := invokeWorkerTask(ctx, reg, windows.GUID{}, exe, mode); err != nil {
 			t.Fatalf("%s owned fixture: %v", mode, err)
@@ -131,20 +113,46 @@ func TestEnrolledSchedulerRoundTrip(t *testing.T) {
 	}
 }
 
-func TestScheduledReadinessRequiresOwnedPipeAndExactFrame(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+func removeOwnedFixtureTask(t *testing.T, reg windows.GUID, exe string) {
+	t.Helper()
+	// Only delete the uniquely generated task after proving that its
+	// principal, ACL and exact action still belong to this test binary.
+
+	cleanup, done := context.WithTimeout(context.Background(), 20*time.Second)
+	defer done()
+	err := invokeWorkerTask(cleanup, reg, windows.GUID{}, exe, taskVerify)
+	if errors.Is(err, errWorkerTaskMissing) {
+		return
 	}
+	if err != nil {
+		t.Error("cannot verify fixture task for cleanup", err)
+		return
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	id := strings.NewReplacer("{", "", "}", "", "-", "").Replace(reg.String())
+	name := "Hacocoon-Reclamation-" + user.User.Sid.String() + "-" + id
+	if err := exec.CommandContext(cleanup, filepath.Join(system, "schtasks.exe"), "/Delete", "/TN", name, "/F").Run(); err != nil {
+		t.Error("remove owned scheduler fixture", err)
+	}
+}
+
+func TestScheduledReadinessRequiresOwnedPipeAndExactFrame(t *testing.T) {
+	exe := fixtureExecutable(t)
 	if err := checkPipePeer(uint32(os.Getpid()), "unrelated.exe"); err == nil {
 		t.Fatal("foreign image accepted")
 	}
 	for _, frame := range []string{"RDY\n", "RDY", "RDY\nextra", ""} {
 		t.Run(frame, func(t *testing.T) {
-			id, err := windows.GenerateGUID()
-			if err != nil {
-				t.Fatal(err)
-			}
+			id := fixtureGUID(t)
 			listener, err := listenWorkerReady(id)
 			if err != nil {
 				t.Fatal(err)
@@ -159,19 +167,9 @@ func TestScheduledReadinessRequiresOwnedPipeAndExactFrame(t *testing.T) {
 			stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
 			defer stop()
 			done := make(chan error, 1)
-			go func() {
-				conn, err := winio.DialPipeAccess(ctx, workerPipe(id), windows.GENERIC_READ|windows.GENERIC_WRITE|windows.READ_CONTROL)
-				if err == nil {
-					err = checkWorkerLauncher(ctx, conn, exe)
-					if err == nil {
-						_, err = io.WriteString(conn, frame)
-					}
-					err = errors.Join(err, conn.Close())
-				}
-				done <- err
-			}()
+			go func() { done <- sendFixtureReady(ctx, id, exe, frame) }()
 			pid, readyErr := acceptWorkerReady(ctx, listener, exe)
-			if err := <-done; err != nil {
+			if err := fixtureWorkerResult(ctx, done); err != nil {
 				t.Fatal(err)
 			}
 			if (readyErr == nil) != (frame == "RDY\n") || pid != os.Getpid() {
@@ -181,16 +179,31 @@ func TestScheduledReadinessRequiresOwnedPipeAndExactFrame(t *testing.T) {
 	}
 }
 
-func TestScheduledWorkerAcknowledgesOnlyValidatedHandoff(t *testing.T) {
-	exe, err := os.Executable()
+func sendFixtureReady(ctx context.Context, id windows.GUID, exe, frame string) error {
+	conn, err := winio.DialPipeAccess(ctx, workerPipe(id), windows.GENERIC_READ|windows.GENERIC_WRITE|windows.READ_CONTROL)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
+	if err := checkWorkerLauncher(ctx, conn, exe); err != nil {
+		return errors.Join(err, conn.Close())
+	}
+	_, err = io.WriteString(conn, frame)
+	return errors.Join(err, conn.Close())
+}
+
+func fixtureWorkerResult(ctx context.Context, done <-chan error) error {
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestScheduledWorkerAcknowledgesOnlyValidatedHandoff(t *testing.T) {
+	exe := fixtureExecutable(t)
 	for _, accepted := range []bool{true, false} {
-		op, err := windows.GenerateGUID()
-		if err != nil {
-			t.Fatal(err)
-		}
+		op := fixtureGUID(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		done := make(chan error, 1)
 		validationFailure := errors.New("fixture rejected target")
@@ -205,7 +218,7 @@ func TestScheduledWorkerAcknowledgesOnlyValidatedHandoff(t *testing.T) {
 			}()
 			return nil
 		})
-		workerErr := <-done
+		workerErr := fixtureWorkerResult(ctx, done)
 		cancel()
 		if accepted {
 			if launchErr != nil || workerErr != nil || pid != os.Getpid() {
@@ -217,9 +230,19 @@ func TestScheduledWorkerAcknowledgesOnlyValidatedHandoff(t *testing.T) {
 	}
 }
 
+// A re-executed test binary needs the test flag as well as the inherited
+// GOCOVERDIR to return its measurements to the parent go test invocation.
+func workerTestArgs(name string) []string {
+	args := []string{"-test.run=^" + name + "$"}
+	if dir := os.Getenv("GOCOVERDIR"); dir != "" {
+		args = append(args, "-test.gocoverdir="+dir)
+	}
+	return args
+}
+
 func TestRestrictedJobSelectsScheduledWorker(t *testing.T) {
 	if os.Getenv("HACO_TEST_RECLAIM_JOB") != "child" {
-		child := exec.Command(os.Args[0], "-test.run=^TestRestrictedJobSelectsScheduledWorker$")
+		child := exec.Command(os.Args[0], workerTestArgs("TestRestrictedJobSelectsScheduledWorker")...)
 		child.Env = append(os.Environ(), "HACO_TEST_RECLAIM_JOB=child")
 		output, err := child.CombinedOutput()
 		if err != nil || !bytes.Contains(output, []byte("PASS")) {
@@ -235,24 +258,106 @@ func TestRestrictedJobSelectsScheduledWorker(t *testing.T) {
 	if err := windows.AssignProcessToJobObject(job, windows.CurrentProcess()); err != nil {
 		t.Fatal(err)
 	}
-	if !requiresScheduledWorker() {
+	if !requiresScheduledWorker(0) {
 		t.Fatal("selected caller-owned child in restrictive Job")
 	}
 }
 
+func TestWorkerOwnerRespectsImmediateJobLimits(t *testing.T) {
+	for _, flags := range []uint32{windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+		windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK, windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK} {
+		func() {
+			job, err := windows.CreateJobObject(nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer windows.CloseHandle(job)
+			var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+			info.BasicLimitInformation.LimitFlags = flags
+			if _, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+				t.Fatal(err)
+			}
+			if requiresScheduledWorker(job) != (flags == windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) {
+				t.Fatalf("wrong worker owner for flags %#x", flags)
+			}
+		}()
+	}
+	if requiresScheduledWorker(windows.InvalidHandle) {
+		t.Fatal("unobserved job treated as a restriction")
+	}
+}
+
+func TestScheduledWorkerRefusesLostOrWrongLauncherBeforeContinuation(t *testing.T) {
+	exe := fixtureExecutable(t)
+	if err := checkPipePeer(0, exe); err == nil {
+		t.Fatal("missing peer accepted")
+	}
+	for _, tc := range []struct{ name, image, frame string }{
+		{"lost launcher", exe, ""}, {"truncated handshake", exe, "G"}, {"unknown handshake", exe, "BAD"}, {"wrong launcher image", exe + ".foreign", "GO\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			op := fixtureGUID(t)
+			listener, err := listenWorkerReady(op)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
+			defer stop()
+			done := make(chan error, 1)
+			go func() {
+				conn, err := listener.Accept()
+				if err == nil {
+					_, _ = io.WriteString(conn, tc.frame)
+					_ = conn.Close()
+				}
+				done <- err
+			}()
+			called := false
+			err = runScheduledWorker(ctx, op, tc.image, func(func() error) error { called = true; return nil })
+			if peerErr := fixtureWorkerResult(ctx, done); peerErr != nil {
+				t.Fatal(peerErr)
+			}
+			if err == nil || called {
+				t.Fatal("invalid launcher reached continuation", err, called)
+			}
+		})
+	}
+}
+
+func TestExistingReadyPipeRefusesSubmissionAndDiagnosticOutputIsBounded(t *testing.T) {
+	id := fixtureGUID(t)
+	listener, err := listenWorkerReady(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := launchScheduledWorker(context.Background(), id, id, "unused", func(context.Context, windows.GUID, windows.GUID, string) error {
+		t.Fatal("foreign pipe allowed dispatch")
+		return nil
+	})
+	if err == nil || pid != 0 {
+		t.Fatal(pid, err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acceptWorkerReady(context.Background(), listener, "unused"); err == nil {
+		t.Fatal("closed listener returned a worker")
+	}
+	if err := workerTask(context.Background(), id, windows.GUID{}, "unused"); err == nil {
+		t.Fatal("empty operation reached scheduler")
+	}
+	if got := lastTaskStage([]byte("script-private-diagnostic")); got != "startup" {
+		t.Fatal("unexpected diagnostic escaped", got)
+	}
+}
+
 func TestFailedTaskSubmissionIsNeverRepeated(t *testing.T) {
-	id, err := windows.GenerateGUID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	op, err := windows.GenerateGUID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := fixtureGUID(t)
+	op := fixtureGUID(t)
+	exe := fixtureExecutable(t)
 	count := 0
 	pid, err := launchScheduledWorker(context.Background(), id, op, exe, func(_ context.Context, r, o windows.GUID, path string) error {
 		count++
@@ -268,14 +373,8 @@ func TestFailedTaskSubmissionIsNeverRepeated(t *testing.T) {
 }
 
 func TestMissingWorkerTaskRefusesDispatch(t *testing.T) {
-	reg, err := windows.GenerateGUID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	op, err := windows.GenerateGUID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := fixtureGUID(t)
+	op := fixtureGUID(t)
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		t.Fatal(err)
@@ -286,11 +385,101 @@ func TestMissingWorkerTaskRefusesDispatch(t *testing.T) {
 	}
 }
 
-func TestScheduledWorkerRefusesInvalidAndUninstalledCallers(t *testing.T) {
-	id, err := windows.GenerateGUID()
-	if err != nil {
-		t.Fatal(err)
+func TestEnrollmentKeepsBindingAndOptionalOwnerFailuresDistinct(t *testing.T) {
+	failure := errors.New("fixture failure")
+	for _, step := range []string{"success", "binding", "task", "cancel"} {
+		t.Run(step, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			bound, taskCalls := false, 0
+			err := enrollWorkerComponents(ctx, func(context.Context) error {
+				if step == "binding" {
+					return failure
+				}
+				bound = true
+				return nil
+			}, func(context.Context) error {
+				if !bound {
+					t.Fatal("task ran before disk binding")
+				}
+				taskCalls++
+				if step == "cancel" {
+					cancel()
+					return failure
+				}
+				if step == "task" {
+					return failure
+				}
+				return nil
+			})
+			switch step {
+			case "binding":
+				if !errors.Is(err, failure) || errors.Is(err, ErrWorkerTaskEnrollment) || taskCalls != 0 {
+					t.Fatal(err, taskCalls)
+				}
+			case "cancel":
+				if !errors.Is(err, context.Canceled) || errors.Is(err, ErrWorkerTaskEnrollment) {
+					t.Fatal(err)
+				}
+			case "task":
+				if !errors.Is(err, ErrWorkerTaskEnrollment) || !errors.Is(err, failure) {
+					t.Fatal(err)
+				}
+			default:
+				if err != nil || taskCalls != 1 {
+					t.Fatal(err, taskCalls)
+				}
+			}
+		})
 	}
+}
+
+func TestWorkerPreparationVerifiesRequiredOwnerBeforeIntent(t *testing.T) {
+	op := fixtureGUID(t)
+	failure := errors.New("owner unavailable")
+	for _, tc := range []struct {
+		name                       string
+		restricted, owner, prepare bool
+	}{
+		{"direct", false, false, true}, {"restricted", true, true, true}, {"missing owner", true, false, false}, {"intent refused", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verified, prepared := false, false
+			status, err := prepareWorkerIntent(context.Background(), tc.restricted, func(context.Context) error {
+				verified = true
+				if !tc.owner {
+					return failure
+				}
+				return nil
+			}, func(_ context.Context, version int) (operationRecord, error) {
+				if version != 2 || verified != tc.restricted {
+					t.Fatal("changed preparation ordering or operation version", version, verified)
+				}
+				prepared = true
+				if !tc.prepare {
+					return operationRecord{}, targetStage("intent", failure)
+				}
+				return operationRecord{Operation: op, State: "pending"}, nil
+			})
+			if tc.prepare {
+				if err != nil || status.Operation != op.String() || status.State != "pending" || !prepared {
+					t.Fatal(status, err)
+				}
+			} else {
+				stage := "intent"
+				if !tc.owner {
+					stage = "enrollment"
+				}
+				if !errors.Is(err, failure) || PreparationFailure(err).Stage != stage || prepared != tc.owner {
+					t.Fatal(err, prepared)
+				}
+			}
+		})
+	}
+}
+
+func TestScheduledWorkerRefusesInvalidAndUninstalledCallers(t *testing.T) {
+	id := fixtureGUID(t)
 	if err := ExecuteScheduledWorker(context.Background(), "--other", id.String()); err == nil {
 		t.Fatal("malformed registration accepted")
 	}
@@ -305,4 +494,72 @@ func TestScheduledWorkerRefusesInvalidAndUninstalledCallers(t *testing.T) {
 	if err := installedWorkerTask(context.Background(), id, taskEnroll); err == nil {
 		t.Fatal("enrollment from non-installed executable accepted")
 	}
+}
+
+func TestWorkerCannotAcknowledgeAfterLauncherLeaves(t *testing.T) {
+	exe := fixtureExecutable(t)
+	for _, step := range []string{"no listener", "launcher closed", "context canceled"} {
+		t.Run(step, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			op := fixtureGUID(t)
+			if step == "no listener" {
+				cancel()
+				err := runScheduledWorker(ctx, op, exe, func(func() error) error {
+					t.Fatal("unrequested worker reached registration")
+					return nil
+				})
+				if err == nil {
+					t.Fatal("worker started without an owner")
+				}
+				return
+			}
+			validated := make(chan struct{})
+			closed := closeFixtureAfterGo(t, ctx, op, validated)
+			called := false
+			err := runScheduledWorker(ctx, op, exe, func(ready func() error) error {
+				called = true
+				close(validated)
+				if err := <-closed; err != nil {
+					return err
+				}
+				if step == "context canceled" {
+					cancel()
+				}
+				return ready()
+			})
+			if !called || err == nil {
+				t.Fatal("continued after losing launcher", called, err)
+			}
+			if step == "context canceled" && !errors.Is(err, context.Canceled) {
+				t.Fatal("wrong cancellation result", err)
+			}
+		})
+	}
+}
+
+// Send the launch authorization, close the actual connected server end and
+// report closure before the client tries to acknowledge validation.
+func closeFixtureAfterGo(t *testing.T, ctx context.Context, op windows.GUID, validated <-chan struct{}) <-chan error {
+	t.Helper()
+	l, err := listenWorkerReady(op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
+	t.Cleanup(func() { stop(); _ = l.Close() })
+	done := make(chan error, 1)
+	go func() {
+		c, err := l.Accept()
+		if err == nil {
+			_, err = io.WriteString(c, "GO\n")
+			select {
+			case <-validated:
+			case <-ctx.Done():
+			}
+			err = errors.Join(err, c.Close())
+		}
+		done <- err
+	}()
+	return done
 }

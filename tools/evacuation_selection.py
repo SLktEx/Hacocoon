@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from evacuation_compare import compare_manifests, read_manifest
-from evacuation_files import read_review_file
+from evacuation_files import read_review_file, reviewed_path, unique_json_fields
 
 CATEGORIES = ("managed-data", "host-settings", "manual-files", "external-data")
 MAX_PLAN = 1024 * 1024
@@ -22,22 +22,13 @@ def template():
                        "source_manifest": "", "restored_manifest": ""}]}
 
 
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate field")
-        result[key] = value
-    return result
-
-
 def _text(value, *, required=False):
     return isinstance(value, str) and len(value) <= 4096 and not any(ord(c) < 32 for c in value) and (not required or bool(value.strip()))
 
 
 def read_plan(path):
     raw = read_review_file(path, MAX_PLAN)
-    plan = json.loads(raw, object_pairs_hook=_unique)
+    plan = json.loads(raw, object_pairs_hook=unique_json_fields)
     if not isinstance(plan, dict) or set(plan) != {"format", "categories", "items"} or type(plan["format"]) is not int or plan["format"] != 1:
         raise ValueError("invalid selection")
     categories, items = plan["categories"], plan["items"]
@@ -66,43 +57,50 @@ def read_plan(path):
     return plan
 
 
+NEXT_STEP = {
+    "unreviewed": "Choose whether to retain, recreate or exclude this data.",
+    "recreation-unverified": "Record and verify the recreated application's behavior separately.",
+    "excluded-by-operator": "Keep the stated exclusion visible when reviewing the scope.",
+    "missing-manifest": "Scan both selected trees and set their manifest paths.",
+    "same-manifest": "Provide separately captured source and restored manifests.",
+    "manifest-unavailable": "Inspect the two manifest paths and their scan results; retry this report.",
+    "incomplete": "Resolve incomplete scans and capture new manifests after stopping writers.",
+    "different": "Review the listed differences without modifying the source to force a match.",
+    "matching": "Verify independent retention, owner namespaces and ordinary application use."
+}
+
+
+def _manifest_pair(source, restored, roots):
+    try:
+        source = reviewed_path(source, roots)
+        restored = reviewed_path(restored, roots)
+        if source.samefile(restored):
+            return {"status": "same-manifest"}
+        comparison = compare_manifests(read_manifest(source, roots), read_manifest(restored, roots))
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return {"status": "manifest-unavailable"}
+    status = "incomplete"
+    if comparison["comparison_complete"]:
+        status = "matching" if comparison["matching"] else "different"
+    return {"status": status, "comparison": comparison}
+
+
+def _review_item(item, directory, roots):
+    row = {key: item[key] for key in ("name", "category", "source", "decision", "reason")}
+    row["status"] = {"pending": "unreviewed", "recreate": "recreation-unverified",
+                     "exclude": "excluded-by-operator", "retain": "missing-manifest"}[item["decision"]]
+    if item["decision"] == "retain" and item["source_manifest"] and item["restored_manifest"]:
+        row.update(_manifest_pair(directory / item["source_manifest"], directory / item["restored_manifest"], roots))
+    row["next"] = NEXT_STEP[row["status"]]
+    return row
+
+
 def review(plan, directory, manifest_roots=()):
     """Read one pair at a time; an unreadable item must not hide other results."""
     roots = tuple(root.resolve(strict=True) for root in (directory, *manifest_roots))
     if not all(root.is_dir() for root in roots):
         raise ValueError("manifest root must be a directory")
-    rows = []
-    for item in plan["items"]:
-        row = {key: item[key] for key in ("name", "category", "source", "decision", "reason")}
-        row["status"] = {"pending": "unreviewed", "recreate": "recreation-unverified",
-                         "exclude": "excluded-by-operator", "retain": "missing-manifest"}[item["decision"]]
-        if item["decision"] == "retain" and item["source_manifest"] and item["restored_manifest"]:
-            source = directory / item["source_manifest"]
-            restored = directory / item["restored_manifest"]
-            try:
-                for path in (source, restored):
-                    if not any(path.parent.resolve(strict=True).is_relative_to(root) for root in roots):
-                        raise ValueError("manifest outside reviewed directories")
-                if source.samefile(restored):
-                    row["status"] = "same-manifest"
-                else:
-                    result = compare_manifests(read_manifest(source, roots), read_manifest(restored, roots))
-                    row["status"] = "incomplete" if not result["comparison_complete"] else "matching" if result["matching"] else "different"
-                    row["comparison"] = result
-            except (OSError, ValueError, TypeError, KeyError, RecursionError):
-                row["status"] = "manifest-unavailable"
-        row["next"] = {
-            "unreviewed": "Choose whether to retain, recreate or exclude this data.",
-            "recreation-unverified": "Record and verify the recreated application's behavior separately.",
-            "excluded-by-operator": "Keep the stated exclusion visible when reviewing the scope.",
-            "missing-manifest": "Scan both selected trees and set their manifest paths.",
-            "same-manifest": "Provide separately captured source and restored manifests.",
-            "manifest-unavailable": "Inspect the two manifest paths and their scan results; retry this report.",
-            "incomplete": "Resolve incomplete scans and capture new manifests after stopping writers.",
-            "different": "Review the listed differences without modifying the source to force a match.",
-            "matching": "Verify independent retention, owner namespaces and ordinary application use."
-        }[row["status"]]
-        rows.append(row)
+    rows = [_review_item(item, directory, roots) for item in plan["items"]]
     selection_reviewed = all(row["status"] != "pending" for row in plan["categories"].values()) and all(row["decision"] != "pending" for row in rows)
     retained = [row for row in rows if row["decision"] == "retain"]
     matching = bool(retained) and selection_reviewed and all(row["status"] == "matching" for row in retained)

@@ -66,8 +66,12 @@ func (r *Runtime) DialEnvironmentTCP(ctx context.Context, ref, instance, address
 	return r.dialEnvironmentAddress(ctx, ref, instance, "tcp", address, port)
 }
 
+func validNetworkTransport(protocol string, port int) bool {
+	return (protocol == "tcp" || protocol == "udp") && port >= 1 && port <= 65535
+}
+
 func (r *Runtime) dialEnvironmentAddress(ctx context.Context, ref, instance, protocol, address string, port int) (net.Conn, error) {
-	if protocol != "tcp" && protocol != "udp" || port < 1 || port > 65535 {
+	if !validNetworkTransport(protocol, port) {
 		return nil, core.ErrInvalidArgument
 	}
 	if err := r.VerifyEnvironmentIdentity(ctx, ref, instance); err != nil {
@@ -251,7 +255,7 @@ func (r *Runtime) HostNetworkAddress(ctx context.Context, address netip.Addr) er
 // Later installation of a more-specific Env bridge route cannot redirect an
 // existing UDP association into that new managed network.
 func (r *Runtime) DialDevelopmentNetwork(ctx context.Context, address netip.Addr, protocol string, port int, selectedHost bool) (net.Conn, error) {
-	if protocol != "tcp" && protocol != "udp" || port < 1 || port > 65535 {
+	if !validNetworkTransport(protocol, port) {
 		return nil, core.ErrInvalidArgument
 	}
 	validate := r.ExternalNetworkAddress

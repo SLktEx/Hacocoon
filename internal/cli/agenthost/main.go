@@ -21,7 +21,10 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/platform/wsl/systemdir"
 )
 
-const remoteWorkspacePath = "/workspace"
+const (
+	remoteWorkspacePath = "/workspace"
+	wslPathProgram      = "/usr/bin/wslpath"
+)
 
 type managedSSHConfig struct {
 	Alias        string
@@ -92,7 +95,7 @@ func prepareCommand(ctx context.Context, app *composition.App, args []string) er
 		return err
 	}
 
-	clientFS, err := resolveClientFilesystem(ctx, filepath.Join(systemdir.Path(), "cmd.exe"), "/usr/bin/wslpath")
+	clientFS, err := resolveClientFilesystem(ctx, filepath.Join(systemdir.Path(), "cmd.exe"), wslPathProgram)
 	if err != nil {
 		return err
 	}
@@ -109,7 +112,7 @@ func prepareCommand(ctx context.Context, app *composition.App, args []string) er
 		}
 		return fmt.Errorf("SSH private key %q: %w", identityPath, statErr)
 	}
-	identityConfigValue, err := identityForClientConfig(ctx, clientFS, identityPath, "/usr/bin/wslpath")
+	identityConfigValue, err := identityForClientConfig(ctx, clientFS, identityPath, wslPathProgram)
 	if err != nil {
 		return err
 	}
@@ -230,7 +233,7 @@ func releaseCommand(ctx context.Context, app *composition.App, args []string) er
 	}
 
 	alias := agentSSHAlias(*sessionID)
-	clientFS, err := resolveClientFilesystem(context.WithoutCancel(ctx), filepath.Join(systemdir.Path(), "cmd.exe"), "/usr/bin/wslpath")
+	clientFS, err := resolveClientFilesystem(context.WithoutCancel(ctx), filepath.Join(systemdir.Path(), "cmd.exe"), wslPathProgram)
 	if err != nil {
 		if releaseErr == nil {
 			return errors.Join(

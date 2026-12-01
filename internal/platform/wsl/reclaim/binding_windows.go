@@ -135,10 +135,18 @@ func EnrollInstallation(ctx context.Context, registrationID string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.enrollInstallation(ctx); err != nil {
+	return enrollWorkerComponents(ctx, r.enrollInstallation, func(ctx context.Context) error {
+		return installedWorkerTask(ctx, r.ID, taskEnroll)
+	})
+}
+
+// Only successful disk binding permits enrollment of the optional worker;
+// a cancellation or binding error remains a failed installation.
+func enrollWorkerComponents(ctx context.Context, bind, enrollTask func(context.Context) error) error {
+	if err := bind(ctx); err != nil {
 		return err
 	}
-	if err := installedWorkerTask(ctx, r.ID, taskEnroll); err != nil {
+	if err := enrollTask(ctx); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

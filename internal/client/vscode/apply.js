@@ -76,7 +76,7 @@ function apply(input) {
     return r.stdout;
   }
   for (const e of plan.install) {
-    if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(e.id) || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/.test(e.version)) throw new Error('invalid extension');
+    if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(e.id) || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(e.version)) throw new Error('invalid extension');
     const args = ['--install-extension', `${e.id}@${e.version}`, '--do-not-include-pack-dependencies', '--do-not-sync'];
     if (e.preRelease) args.push('--pre-release');
     run(args);

@@ -6,13 +6,27 @@ import stat
 import time
 
 
-def read_review_file(path, limit, roots=None):
-    """Read one stable regular plan or manifest. References inside a plan are confined to reviewed directories."""
+def unique_json_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("duplicate field")
+        fields[key] = value
+    return fields
+
+
+def reviewed_path(path, roots):
     path = Path(path)
     parent = path.parent.resolve(strict=True)
     if roots is not None and not any(parent.is_relative_to(root) for root in roots):
         raise ValueError("manifest outside reviewed directories")
-    target = parent / path.name
+    return parent / path.name
+
+
+def read_review_file(path, limit, roots=None):
+    """Read one stable regular plan or manifest. References inside a plan are confined to reviewed directories."""
+    target = reviewed_path(path, roots)
+    parent = target.parent
     before = target.lstat()
     if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
         raise ValueError("invalid review input")

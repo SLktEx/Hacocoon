@@ -74,7 +74,7 @@ git -C "$dir/repository" -c user.name=Transfer -c user.email=transfer@example.in
             if ($LASTEXITCODE -ne 0) { throw 'Packaged release upgrade or retained identity check failed.' }
             $check = 'set -eu; cd /workspace; test "$(git branch --show-current)" = upgrade-local; test "$(git rev-parse HEAD)" = ' + $commit + '; test "$(cat committed-locally)" = unpushed; test "$(cat tracked)" = uncommitted; test "$(cat untracked)" = untracked; test "$(cat /root/transfer-marker)" = rootfs-kept; test "$(cat /var/lib/hacocoon-oci/transfer-marker)" = oci-kept'
             [void](Invoke-Checked $NativeSSH ($sshArguments + @($check)) 'Read pre-upgrade work and OCI data through the original SSH grant and pinned key')
-            Write-Host 'v0.62.0 in-place upgrade and retained SSH, Git, Environment and OCI data: PASS'
+            Write-Information 'v0.62.0 in-place upgrade and retained SSH, Git, Environment and OCI data: PASS' -InformationAction Continue
             return
         }
         $phase = 'export'

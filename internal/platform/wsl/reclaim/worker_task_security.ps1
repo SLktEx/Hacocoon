@@ -18,5 +18,5 @@ function Assert-ReclamationTaskSecurity([string]$Descriptor, [string]$OwnerSid) 
             throw 'Reclamation task has a foreign or changed access grant.'
         }
     }
-    if (!$userFull -or !$systemFull) { throw 'Reclamation task is missing its required access grants.' }
+    if (-not $userFull -or -not $systemFull) { throw 'Reclamation task is missing its required access grants.' }
 }

@@ -51,7 +51,7 @@ if ($userId -ine $sid) {
 }
 if ($userId -ine $sid -or $principal.LogonType -ne 3 -or $principal.RunLevel -ne 0 -or
     $definition.Triggers.Count -ne 0 -or $definition.Actions.Count -ne 1 -or
-    !$definition.Settings.AllowDemandStart -or !$definition.Settings.Enabled -or
+    -not $definition.Settings.AllowDemandStart -or -not $definition.Settings.Enabled -or
     $definition.Settings.MultipleInstances -ne 2 -or $definition.Settings.RestartCount -ne 0 -or
     $definition.Settings.ExecutionTimeLimit -cne 'PT15M') { throw 'Reclamation task ownership or settings differ.' }
 $action = $definition.Actions.Item(1)

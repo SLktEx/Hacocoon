@@ -50,16 +50,11 @@ func resolveIncusPath(path string) (string, os.FileInfo, error) {
 			continue
 		}
 		current = filepath.Join(current, part)
-		info, err = os.Lstat(current)
+		info, err = inspectIncusPath(current)
 		if err != nil {
 			return "", nil, err
 		}
-		stat := info.Sys().(*syscall.Stat_t)
-		if stat.Uid != 0 && uint64(stat.Uid) != uint64(os.Geteuid()) {
-			return "", nil, fmt.Errorf("untrusted owner in Incus executable path at %q", current)
-		}
-		mode := info.Mode()
-		if mode&os.ModeSymlink != 0 {
+		if info.Mode()&os.ModeSymlink != 0 {
 			links++
 			if links > 40 {
 				return "", nil, fmt.Errorf("too many links in Incus executable path")
@@ -73,13 +68,25 @@ func resolveIncusPath(path string) (string, os.FileInfo, error) {
 				current = "/"
 			}
 			parts = append(strings.Split(target, "/"), parts...)
-			continue
-		}
-		// A trusted sticky directory such as /tmp protects existing entries
-		// from replacement by other users; we validate the child owner too.
-		if mode.Perm()&022 != 0 && (!mode.IsDir() || mode&os.ModeSticky == 0) {
-			return "", nil, fmt.Errorf("writable Incus executable path at %q", current)
 		}
 	}
 	return current, info, nil
+}
+
+func inspectIncusPath(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if stat.Uid != 0 && uint64(stat.Uid) != uint64(os.Geteuid()) {
+		return nil, fmt.Errorf("untrusted owner in Incus executable path at %q", path)
+	}
+	// Symlink permissions do not control their target. A trusted sticky
+	// directory protects its entries from replacement by other users.
+	mode := info.Mode()
+	if mode&os.ModeSymlink == 0 && mode.Perm()&022 != 0 && (!mode.IsDir() || mode&os.ModeSticky == 0) {
+		return nil, fmt.Errorf("writable Incus executable path at %q", path)
+	}
+	return info, nil
 }

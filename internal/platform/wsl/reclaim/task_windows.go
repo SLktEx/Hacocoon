@@ -29,9 +29,9 @@ var workerTaskScript string
 // Querying the immediate Job is advisory route selection before the one launch.
 // With no observable restriction preserve the ordinary breakaway launch. A
 // failed launch must never trigger a second dispatch.
-func requiresScheduledWorker() bool {
+func requiresScheduledWorker(job windows.Handle) bool {
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation,
+	err := windows.QueryInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)), nil)
 	return err == nil && limits.BasicLimitInformation.LimitFlags&(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK|windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) == 0
 }

@@ -111,14 +111,15 @@ jobs:
           # Each test binary can report the same instrumented source block.
           awk 'NR == 1 { print; next } { hits[$1 " " $2] += $3 } END { for (block in hits) print block, hits[block] }' \
             "$RUNNER_TEMP/linux.cover" > coverage.out
-      - name: Collect coverage from the CLI orchestrator journey
+      - name: Collect coverage from the CLI command and orchestrator journeys
         shell: bash
         run: |
-          export GOCOVERDIR="$RUNNER_TEMP/orchestrator-coverage"
+          export GOCOVERDIR="$RUNNER_TEMP/cli-coverage"
           mkdir -p "$GOCOVERDIR"
+          GOFLAGS=-cover bash test/e2e/commands.sh
           GOFLAGS=-cover bash test/e2e/orchestrator.sh
-          go tool covdata textfmt -i="$GOCOVERDIR" -o=coverage_orchestrator.out
-          test -s coverage_orchestrator.out
+          go tool covdata textfmt -i="$GOCOVERDIR" -o=coverage_cli.out
+          test -s coverage_cli.out
       - name: Summarize coverage
         shell: bash
         run: |

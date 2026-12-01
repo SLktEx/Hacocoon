@@ -7,7 +7,7 @@ import stat
 import sys
 import time
 
-from evacuation_files import file_inventory, mount_id, open_directory, read_review_file
+from evacuation_files import file_inventory, mount_id, open_directory, read_review_file, unique_json_fields
 
 MAX_ENTRIES = 50000
 MAX_MANIFEST = 64 * 1024**2
@@ -164,17 +164,40 @@ def scan_tree(root, *, byte_limit=64 * 1024**3, seconds=900):
     return report
 
 
+def _validate_digests(row):
+    for field in ("content", "xattrs"):
+        value = row[field]
+        if value is not None and (not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value)):
+            raise ValueError("invalid digest")
+    if (row["content"] is None) != (row["kind"] == "directory") or (row["xattrs"] is None) != (row["kind"] == "symlink"):
+        raise ValueError("missing digest")
+
+
+def _validate_manifest_entry(path, row, entries):
+    if not isinstance(path, str) or (path != "." and (path.startswith("/") or any(x in ("", ".", "..") for x in path.split("/")))):
+        raise ValueError("invalid path")
+    if not isinstance(row, dict) or set(row) != set(FIELDS) or row["kind"] not in ("file", "directory", "symlink"):
+        raise ValueError("invalid entry")
+    if any(type(row[x]) is not int or row[x] < 0 for x in ("uid", "gid")):
+        raise ValueError("invalid owner")
+    if not isinstance(row["mode"], str) or not row["mode"].startswith("0o") or not 0 <= int(row["mode"], 8) <= 0o7777:
+        raise ValueError("invalid mode")
+    _validate_digests(row)
+    _validate_hardlink(row, entries)
+
+
+def _validate_hardlink(row, entries):
+    group = row["hardlink"]
+    if group is None:
+        return
+    target = entries.get(group) if isinstance(group, str) else None
+    if row["kind"] != "file" or not isinstance(target, dict) or target.get("kind") != "file":
+        raise ValueError("invalid hardlink group")
+
+
 def read_manifest(path, roots=None):
     raw = read_review_file(path, MAX_MANIFEST, roots)
-
-    def unique(pairs):
-        value = {}
-        for key, item in pairs:
-            if key in value:
-                raise ValueError("duplicate field")
-            value[key] = item
-        return value
-    result = json.loads(raw, object_pairs_hook=unique)
+    result = json.loads(raw, object_pairs_hook=unique_json_fields)
     if not isinstance(result, dict) or type(result.get("format")) is not int or result["format"] != 1 or type(result.get("complete")) is not bool:
         raise ValueError("invalid manifest")
     entries = result.get("entries")
@@ -182,23 +205,8 @@ def read_manifest(path, roots=None):
         raise ValueError("inconsistent completion")
     if not isinstance(entries, dict) or not 0 < len(entries) <= MAX_ENTRIES or "." not in entries:
         raise ValueError("invalid entries")
-    for path, row in entries.items():
-        if not isinstance(path, str) or (path != "." and (path.startswith("/") or any(x in ("", ".", "..") for x in path.split("/")))):
-            raise ValueError("invalid path")
-        if not isinstance(row, dict) or set(row) != set(FIELDS) or row["kind"] not in ("file", "directory", "symlink"):
-            raise ValueError("invalid entry")
-        if any(type(row[x]) is not int or row[x] < 0 for x in ("uid", "gid")):
-            raise ValueError("invalid owner")
-        if not isinstance(row["mode"], str) or not row["mode"].startswith("0o") or not 0 <= int(row["mode"], 8) <= 0o7777:
-            raise ValueError("invalid mode")
-        for field in ("content", "xattrs"):
-            value = row[field]
-            if value is not None and (not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value)):
-                raise ValueError("invalid digest")
-        if (row["content"] is None) != (row["kind"] == "directory") or (row["xattrs"] is None) != (row["kind"] == "symlink"):
-            raise ValueError("missing digest")
-        if row["hardlink"] is not None and (row["kind"] != "file" or not isinstance(row["hardlink"], str) or row["hardlink"] not in entries or not isinstance(entries[row["hardlink"]], dict) or entries[row["hardlink"]].get("kind") != "file"):
-            raise ValueError("invalid hardlink group")
+    for entry_path, row in entries.items():
+        _validate_manifest_entry(entry_path, row, entries)
     return result
 
 
