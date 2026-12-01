@@ -51,16 +51,26 @@ func testToastManager(t *testing.T) (*ToastManager, *reviewFixture, *testToastSu
 }
 func toastSubmit(t *testing.T, m *ToastManager, surface *testToastSurface, id string) *ToastSubmission {
 	t.Helper()
+	return toastAnswer(t, m, surface, id, "once", "ask", "allow")
+}
+
+func toastAnswer(t *testing.T, m *ToastManager, surface *testToastSurface, id, scope, policy, decision string) *ToastSubmission {
+	t.Helper()
 	ctx := context.Background()
-	for m.entries[id].phase == "current" {
-		if _, err := m.Activate(ctx, surface.pages[id].Nonce+":next", nil); err != nil {
-			t.Fatal(err)
+	advance := func(phase string) {
+		t.Helper()
+		for m.entries[id].phase == phase {
+			if _, err := m.Activate(ctx, surface.pages[id].Nonce+":next", nil); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	if _, err := m.Activate(ctx, surface.pages[id].Nonce+":choose", map[string]string{"scope": "once", "policy": "ask"}); err != nil {
+	advance("current")
+	if _, err := m.Activate(ctx, surface.pages[id].Nonce+":choose", map[string]string{"scope": scope, "policy": policy}); err != nil {
 		t.Fatal(err)
 	}
-	job, err := m.Activate(ctx, surface.pages[id].Nonce+":allow", nil)
+	advance("scope")
+	job, err := m.Activate(ctx, surface.pages[id].Nonce+":"+decision, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,13 +167,48 @@ func TestToastManagerRemovesExpiredUnansweredReview(t *testing.T) {
 }
 func TestToastManagerFailedOperationShowsKnownSavedPolicy(t *testing.T) {
 	m, _, surface, id := testToastManager(t)
-	job := toastSubmit(t, m, surface, id)
-	job.Intent.Save = "allow-environment"
+	job := toastAnswer(t, m, surface, id, "environment", "allow", "allow")
 	r := Reply{Type: "result", Result: &core.CapabilityResult{RequestID: id, SavedChoice: "allow-environment", ExecutionState: core.CapabilityFailed}}
 	if err := m.Complete(context.Background(), job, r, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(surface.pages[id].Body, "operation failed") || !strings.Contains(surface.pages[id].Body, "Policy was saved") {
 		t.Fatal(surface.pages[id])
+	}
+}
+
+func TestToastReceiptsReflectExactDenialAndSavedScope(t *testing.T) {
+	for _, tc := range []struct{ scope, policy, saved, receipt string }{
+		{"once", "ask", "", "設定は保存していません。"},
+		{"environment", "deny", "deny-environment", "確認した設定を保存しました。"},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			assertToastDenial(t, tc.scope, tc.policy, tc.saved, tc.receipt)
+		})
+	}
+}
+
+func assertToastDenial(t *testing.T, scope, policy, saved, receipt string) {
+	t.Helper()
+	ctx := context.Background()
+	m, backend, surface, id := testToastManager(t)
+	m.Japanese = true
+	job := toastAnswer(t, m, surface, id, scope, policy, "deny")
+	if err := m.Review(ctx, id); err == nil {
+		t.Fatal("reopened an in-flight submission")
+	}
+	reply, err := job.Run(ctx, &sessionExchange{session: &Session{Client: backend}})
+	if err != nil || reply.Result == nil || reply.Result.ExecutionState != core.CapabilityNotExecuted || reply.Result.SavedChoice != saved {
+		t.Fatal("invalid denial receipt", reply, err)
+	}
+	if err := m.Complete(ctx, job, reply, nil); err != nil {
+		t.Fatal(err)
+	}
+	page := surface.pages[id]
+	if !strings.Contains(page.Body, "今回の操作を拒否しました。") || !strings.Contains(page.Body, receipt) || len(page.Buttons) != 0 {
+		t.Fatal("wrong displayed receipt", page)
+	}
+	if !errors.Is(m.Complete(ctx, job, reply, nil), ErrInvalid) || len(backend.decisions) != 1 {
+		t.Fatal("duplicate denial completed")
 	}
 }

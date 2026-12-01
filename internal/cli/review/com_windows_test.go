@@ -158,3 +158,47 @@ func TestNativeCallbackBodyInvalidInputsAndStoppedServer(t *testing.T) {
 	runtime.KeepAlive(name)
 	runtime.KeepAlive(server)
 }
+
+func TestCOMFactoryBalancesLocks(t *testing.T) {
+	factory := &comFactory{}
+	factory.refs.Store(1)
+	for i := 0; i < 256; i++ {
+		if factoryLock(factory, 1) != sOK {
+			t.Fatal("valid lock refused", i)
+		}
+	}
+	if factoryLock(factory, 1) != eFail || factory.refs.Load() != 257 {
+		t.Fatal("saturated factory accepted another reference")
+	}
+	for i := 0; i < 256; i++ {
+		if factoryLock(factory, 0) != sOK {
+			t.Fatal("valid unlock refused", i)
+		}
+	}
+	if factoryLock(factory, 0) != eFail || factory.refs.Load() != 1 {
+		t.Fatal("unbalanced unlock changed references")
+	}
+}
+
+func TestCOMFactoryRefusesForeignInterfaces(t *testing.T) {
+	server := &toastCOM{}
+	factory, object := &server.factory, &server.activator
+	factory.server, object.server = server, server
+	factory.refs.Store(1)
+	object.refs.Store(1)
+	unknown := windows.GUID{Data1: 19}
+	var result unsafe.Pointer
+	if factoryQuery(factory, nil, &result) != ePointer || activatorQuery(object, &iidUnknown, nil) != ePointer {
+		t.Fatal("missing COM argument accepted")
+	}
+	if factoryQuery(factory, &unknown, &result) != eNoInterface || activatorQuery(object, &unknown, &result) != eNoInterface || result != nil {
+		t.Fatal("foreign interface exposed")
+	}
+	if factoryCreate(factory, nil, &iidNotification, nil) != ePointer || factoryCreate(factory, unsafe.Pointer(object), &iidNotification, &result) != classNoAggregation {
+		t.Fatal("invalid creation accepted")
+	}
+	server.stopped.Store(true)
+	if factoryCreate(factory, nil, &iidNotification, &result) != eFail || result != nil {
+		t.Fatal("stopped server created an activator")
+	}
+}
