@@ -45,6 +45,31 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestWorkerTaskRejectsForeignAndInheritedAccess(t *testing.T) {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cases = `
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$base='O:'+$sid+'D:(A;;FA;;;SY)(A;;FA;;;'+$sid+')'
+Assert-ReclamationTaskSecurity $base $sid
+Assert-ReclamationTaskSecurity ($base+'(A;;FR;;;'+$sid+')') $sid
+foreach($invalid in @(($base+'(A;;FR;;;BU)'),($base+'(A;;FA;;;BA)'),($base+'(A;ID;FR;;;'+$sid+')'),('O:SYD:(A;;FA;;;SY)(A;;FA;;;'+$sid+')'),('O:'+$sid+'D:(A;;FR;;;'+$sid+')(A;;FA;;;SY)'))) {
+    $rejected=$false
+    try { Assert-ReclamationTaskSecurity $invalid $sid } catch { $rejected=$true }
+    if(!$rejected) { throw 'Foreign or incomplete ACL accepted' }
+}`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", workerTaskSecurityScript+cases)
+	if err := cmd.Run(); err != nil {
+		t.Fatal("task ACL rejection regression", err)
+	}
+}
+
 func TestEnrolledSchedulerRoundTrip(t *testing.T) {
 	reg, err := windows.GenerateGUID()
 	if err != nil {

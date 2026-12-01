@@ -13,7 +13,10 @@ helper path and records the exact executable, registration and fixed worker mode
 The only runtime argument is the prepared operation GUID. The interactive user
 token runs at the least privilege setting. The task has no triggers, credentials,
 restart policy or queued instances. Reinstall verifies the existing principal,
-user-only/system ACL, action and settings. A conflicting task requires inspection.
+effective ACL, action and settings. Windows may omit the supplied protection flag
+and add an explicit user read grant when returning the descriptor. Each verification
+requires full control for exactly the owner and SYSTEM, permits that extra user
+read grant, and refuses inherited or foreign entries. A conflicting task requires inspection.
 An unavailable task produces an installer warning after the disk binding succeeds.
 In a restricted Job, reclamation checks the action before persisting an operation.
 Rerunning the normal installer can complete the optional task enrollment.

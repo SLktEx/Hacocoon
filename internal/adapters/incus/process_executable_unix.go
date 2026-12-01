@@ -19,7 +19,7 @@ func incusProcessExecutable() (string, error) {
 		return "", err
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return "", fmt.Errorf("Incus executable must have a clean absolute path")
+		return "", fmt.Errorf("expected a clean absolute path for the Incus executable")
 	}
 	resolved, info, err := resolveIncusPath(path)
 	if err != nil {
@@ -77,7 +77,7 @@ func resolveIncusPath(path string) (string, os.FileInfo, error) {
 		}
 		// A trusted sticky directory such as /tmp protects existing entries
 		// from replacement by other users; we validate the child owner too.
-		if mode.Perm()&022 != 0 && !(mode.IsDir() && mode&os.ModeSticky != 0) {
+		if mode.Perm()&022 != 0 && (!mode.IsDir() || mode&os.ModeSticky == 0) {
 			return "", nil, fmt.Errorf("writable Incus executable path at %q", current)
 		}
 	}

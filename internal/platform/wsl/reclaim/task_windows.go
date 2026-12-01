@@ -20,6 +20,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+//go:embed worker_task_security.ps1
+var workerTaskSecurityScript string
+
 //go:embed worker_task.ps1
 var workerTaskScript string
 
@@ -103,7 +106,7 @@ func invokeWorkerTask(ctx context.Context, registration, operation windows.GUID,
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", workerTaskScript)
+	cmd := exec.CommandContext(ctx, powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", workerTaskSecurityScript+"\n"+workerTaskScript)
 	cmd.Dir = system
 	cmd.Env = []string{
 		"SystemRoot=" + root, "WINDIR=" + root, "USERPROFILE=" + profile, "LOCALAPPDATA=" + local,

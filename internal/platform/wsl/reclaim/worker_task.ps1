@@ -41,18 +41,7 @@ if ($null -eq $task) {
     $task = $folder.RegisterTaskDefinition($name, $definition, 2, $sid, $null, 3, $acl) # Create only
 }
 [Console]::WriteLine('permissions')
-# A matching action in a task writable by another user is not an owned task.
-$security = [Security.AccessControl.RawSecurityDescriptor]::new($task.GetSecurityDescriptor(5))
-if ($security.Owner.Value -ne $sid -or !$security.DiscretionaryAcl -or
-    !($security.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected)) {
-    throw 'Reclamation task security descriptor differs.'
-}
-foreach ($ace in $security.DiscretionaryAcl) {
-    if ($ace.AceType -ne [Security.AccessControl.AceType]::AccessAllowed -or
-        $ace.SecurityIdentifier.Value -notin @($sid, 'S-1-5-18')) {
-        throw 'Reclamation task has a foreign access rule.'
-    }
-}
+Assert-ReclamationTaskSecurity ($task.GetSecurityDescriptor(5)) $sid
 [Console]::WriteLine('definition')
 $definition = $task.Definition
 $principal = $definition.Principal
