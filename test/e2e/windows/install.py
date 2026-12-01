@@ -29,6 +29,9 @@ PASSWORD = secrets.token_urlsafe(24)
 SENTINEL = ".hacocoon-installer-acceptance"
 PROJECT = "hacocoon"
 POOL = "haco-local-default"
+BOOT_GUARD_STATE = "/var/lib/incus/.hacocoon-boot-guard"
+DNSMASQ_RECORD = "/var/lib/incus/networks/haco-host0/dnsmasq.pid"
+BOOT_TRANSITION_PREFIX = "haco-incus-boot-guard: transition "
 INCUS_POOL_MOUNT = f"/var/lib/incus/storage-pools/{POOL}"
 INCUS_BACKING = f"/var/lib/incus/disks/{POOL}.img"
 PROCESS_TIMEOUT_SECONDS = 1800
@@ -438,7 +441,7 @@ def sudo_policy_digest() -> str:
 
 
 def boot_guard_namespace() -> dict:
-    state = "/var/lib/incus/.hacocoon-boot-guard/namespace.json"
+    state = f"{BOOT_GUARD_STATE}/namespace.json"
     if inspect_root("stat", "-Lc", "%u:%g:%a", state) != "0:0:600":
         raise RuntimeError("unsafe Incus boot guard marker")
     marker = json.loads(inspect_root("cat", state))
@@ -453,6 +456,57 @@ def boot_guard_namespace() -> dict:
     return namespace
 
 
+def dnsmasq_record_digest() -> str:
+    inspect_root("test", "-s", DNSMASQ_RECORD)
+    output = inspect_root("sha256sum", DNSMASQ_RECORD)
+    digest, separator, name = output.partition("  ")
+    if not separator or name != DNSMASQ_RECORD or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise RuntimeError("invalid current dnsmasq record observation")
+    return digest
+
+
+def boot_guard_archives() -> dict[str, str]:
+    output = inspect_root("find", BOOT_GUARD_STATE, "-type", "f",
+                          "-path", "*/retired-*/networks/haco-host0/dnsmasq.pid",
+                          "-exec", "sha256sum", "{}", "+")
+    archives = {}
+    for line in output.splitlines():
+        digest, separator, name = line.partition("  ")
+        if not separator or not re.fullmatch(r"[0-9a-f]{64}", digest) or name in archives:
+            raise RuntimeError("invalid dnsmasq archive observation")
+        archives[name] = digest
+    return archives
+
+
+def assert_boot_guard_transition(previous: dict, current: dict, old_digest: str,
+                                 before: dict[str, str], after: dict[str, str], journal: str) -> str:
+    if current == previous:
+        raise RuntimeError("WSL restart did not exercise a new PID namespace")
+    matches = []
+    for line in journal.splitlines():
+        if not line.startswith(BOOT_TRANSITION_PREFIX):
+            continue
+        receipt = json.loads(line[len(BOOT_TRANSITION_PREFIX):])
+        if isinstance(receipt, dict) and receipt.get("previous") == previous and receipt.get("current") == current:
+            matches.append(receipt)
+    if len(matches) != 1 or set(matches[0]) != {"previous", "current", "dnsmasq"}:
+        raise RuntimeError("missing or ambiguous Incus boot guard transition evidence")
+    outcome = matches[0]["dnsmasq"]
+    if any(after.get(name) != digest for name, digest in before.items()):
+        raise RuntimeError("previous Incus boot archive was changed")
+    new_archives = {name: digest for name, digest in after.items() if name not in before}
+    if outcome == "archived":
+        if old_digest not in new_archives.values():
+            raise RuntimeError("previous dnsmasq PID record was not retained in the boot archive")
+    elif outcome != "absent":
+        raise RuntimeError("unknown Incus boot guard record outcome")
+    # Incus 7.0.2 removes the PID file when stopping dnsmasq. A receipt
+    # positively proving absence at guard preflight is valid; absence of an
+    # archive by itself never passes. A current record and Host health are
+    # independently checked by the caller.
+    return outcome
+
+
 def run_user_journey(package_root: Path, *, use_cached_wsl_image: bool, fresh_only: bool = False) -> None:
     run_phase("initial-install", run_bat, package_root, use_cached_wsl_image=use_cached_wsl_image)
     run_phase("installed-host-assertions", assert_host)
@@ -461,15 +515,20 @@ def run_user_journey(package_root: Path, *, use_cached_wsl_image: bool, fresh_on
         print("Windows BAT / WSL entry / fresh installed host: PASS")
         return
     previous_namespace = boot_guard_namespace()
+    previous_record = dnsmasq_record_digest()
+    previous_archives = boot_guard_archives()
     # A normal user stop, before any installer rerun that could repair startup.
     run_phase("terminate", subprocess.run, ["wsl.exe", "--terminate", INSTANCE], check=True, timeout=120)
     run_phase("restart-host-entry", host_session, create=False)
     run_phase("restarted-host-assertions", assert_host)
-    if boot_guard_namespace() == previous_namespace:
-        raise RuntimeError("WSL restart did not exercise a new PID namespace")
-    if not inspect_root("find", "/var/lib/incus/.hacocoon-boot-guard", "-type", "f",
-                        "-path", "*/networks/haco-host0/dnsmasq.pid"):
-        raise RuntimeError("previous dnsmasq PID record was not retained in the boot archive")
+    current_namespace = boot_guard_namespace()
+    dnsmasq_record_digest()  # A newly usable provider record must exist after restart.
+    journal = inspect_root("journalctl", "-b", "-u", "incus.service", "--no-pager",
+                           "-o", "cat", "--grep", "^" + BOOT_TRANSITION_PREFIX)
+    outcome = assert_boot_guard_transition(previous_namespace, current_namespace, previous_record,
+                                          previous_archives, boot_guard_archives(), journal)
+    print(json.dumps({"component": "ci", "operation": "incus_boot_guard_transition",
+                      "dnsmasq": outcome}), flush=True)
     policy_before = sudo_policy_digest()
     run_phase("reinstall", run_bat, package_root, use_cached_wsl_image=use_cached_wsl_image)
     run_phase("reinstalled-host-entry", host_session, create=False)
