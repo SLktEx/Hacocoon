@@ -39,6 +39,23 @@ jobs:
           go-version: 1.27.x
           check-latest: true
           cache: false
+      - name: Measure the public main baseline for this coverage change
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=https://sonarcloud.io/api/measures
+          metrics=new_coverage,new_lines_to_cover,new_uncovered_lines
+          curl -fsSG --retry 2 "$api/component" --data-urlencode component=SLktEx_Hacocoon \
+            --data-urlencode branch=main --data-urlencode "metricKeys=$metrics" |
+            jq -c '.component | {path:.key,measures}'
+          for page in 1 2; do
+            curl -fsSG --retry 2 "$api/component_tree" --data-urlencode component=SLktEx_Hacocoon \
+              --data-urlencode branch=main --data-urlencode qualifiers=FIL --data-urlencode "metricKeys=$metrics" \
+              --data-urlencode s=metricPeriod --data-urlencode metricSort=new_uncovered_lines \
+              --data-urlencode metricPeriodSort=1 --data-urlencode metricSortFilter=withMeasuresOnly \
+              --data-urlencode asc=false --data-urlencode ps=500 --data-urlencode "p=$page" |
+              jq -c '.paging, (.components[] | {path,measures})'
+          done
       - name: Lint changed code
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
