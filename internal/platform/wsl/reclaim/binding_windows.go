@@ -135,5 +135,8 @@ func EnrollInstallation(ctx context.Context, registrationID string) error {
 	if err != nil {
 		return err
 	}
-	return r.enrollInstallation(ctx)
+	if err := r.enrollInstallation(ctx); err != nil {
+		return err
+	}
+	return enrollWorkerTask(ctx, r.ID)
 }

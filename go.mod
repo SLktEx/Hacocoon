@@ -3,6 +3,7 @@ module github.com/SLktEx/Hacocoon
 go 1.26.7
 
 require (
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/blang/semver/v4 v4.0.0
 	github.com/lxc/incus/v6 v6.0.5
 	golang.org/x/net v0.58.0
