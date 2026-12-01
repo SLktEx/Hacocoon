@@ -59,9 +59,9 @@ func TestAgentClientFilesystemUsesWSLTranslationsAsSingleArguments(t *testing.T)
 	t.Setenv("FIXTURE_PROFILE", `C:\Users\name with spaces;literal`)
 	t.Setenv("FIXTURE_HOME", filepath.Join(root, "windows user"))
 	t.Setenv("FIXTURE_ARGUMENTS", filepath.Join(root, "args"))
-	commandExecutable(t, root, "cmd.exe", "[ \"$#\" = 3 ] && [ \"$1\" = /C ] && [ \"$2\" = echo ] && [ \"$3\" = '%USERPROFILE%' ]\nprintf '%s\\r\\n' \"$FIXTURE_PROFILE\"\n")
+	commandExecutable(t, root, "cmd.exe", "[ \"$#\" = 4 ] && [ \"$1\" = /D ] && [ \"$2\" = /C ] && [ \"$3\" = echo ] && [ \"$4\" = '%USERPROFILE%' ]\nprintf '%s\\r\\n' \"$FIXTURE_PROFILE\"\n")
 	commandExecutable(t, root, "wslpath", "[ \"$#\" = 2 ]\nprintf '%s\\n' \"$@\" > \"$FIXTURE_ARGUMENTS\"\nif [ \"$1\" = -u ]; then printf '%s\\n' \"$FIXTURE_HOME\"; else printf 'D:\\\\keys\\\\identity with spaces\\r\\n'; fi\n")
-	fs, err := resolveClientFilesystem(context.Background())
+	fs, err := resolveClientFilesystem(context.Background(), filepath.Join(root, "cmd.exe"), filepath.Join(root, "wslpath"))
 	if err != nil || !fs.WSL || fs.Home != os.Getenv("FIXTURE_HOME") {
 		t.Fatal(fs, err)
 	}
@@ -70,18 +70,18 @@ func TestAgentClientFilesystemUsesWSLTranslationsAsSingleArguments(t *testing.T)
 		t.Fatal(string(args), err)
 	}
 	key := filepath.Join(fs.Home, ".ssh", "identity with spaces")
-	if value, err := identityForClientConfig(context.Background(), fs, key); err != nil || value != "~/.ssh/identity with spaces" {
+	if value, err := identityForClientConfig(context.Background(), fs, key, filepath.Join(root, "wslpath")); err != nil || value != "~/.ssh/identity with spaces" {
 		t.Fatal(value, err)
 	}
 	outside := filepath.Join(root, "outside")
-	if value, err := identityForClientConfig(context.Background(), fs, outside); err != nil || value != "D:/keys/identity with spaces" {
+	if value, err := identityForClientConfig(context.Background(), fs, outside, filepath.Join(root, "wslpath")); err != nil || value != "D:/keys/identity with spaces" {
 		t.Fatal(value, err)
 	}
 	args, err = os.ReadFile(os.Getenv("FIXTURE_ARGUMENTS"))
 	if err != nil || string(args) != "-w\n"+outside+"\n" {
 		t.Fatal(string(args), err)
 	}
-	if value, err := identityForClientConfig(context.Background(), clientFilesystem{Home: fs.Home}, outside); err != nil || value != outside {
+	if value, err := identityForClientConfig(context.Background(), clientFilesystem{Home: fs.Home}, outside, filepath.Join(root, "wslpath")); err != nil || value != outside {
 		t.Fatal(value, err)
 	}
 }
@@ -109,10 +109,10 @@ func TestAgentClientFilesystemRefusesUnavailableOrEmptyTranslations(t *testing.T
 			commandExecutable(t, root, "cmd.exe", profile)
 			commandExecutable(t, root, "wslpath", translation)
 			if strings.HasPrefix(mode, "identity") {
-				if value, err := identityForClientConfig(context.Background(), clientFilesystem{Home: filepath.Join(root, "home"), WSL: true}, filepath.Join(root, "key")); err == nil || value != "" {
+				if value, err := identityForClientConfig(context.Background(), clientFilesystem{Home: filepath.Join(root, "home"), WSL: true}, filepath.Join(root, "key"), filepath.Join(root, "wslpath")); err == nil || value != "" {
 					t.Fatal(value, err)
 				}
-			} else if fs, err := resolveClientFilesystem(context.Background()); err == nil || fs.Home != "" {
+			} else if fs, err := resolveClientFilesystem(context.Background(), filepath.Join(root, "cmd.exe"), filepath.Join(root, "wslpath")); err == nil || fs.Home != "" {
 				t.Fatal(fs, err)
 			}
 		})

@@ -3,10 +3,11 @@ module github.com/SLktEx/Hacocoon
 go 1.26.7
 
 require (
+	github.com/Microsoft/go-winio v0.6.4
 	github.com/blang/semver/v4 v4.0.0
 	github.com/lxc/incus/v6 v6.0.5
 	golang.org/x/net v0.58.0
-	golang.org/x/sys v0.47.0
+	golang.org/x/sys v0.49.0
 	golang.org/x/term v0.45.0
 	gopkg.in/yaml.v2 v2.4.0
 )
@@ -37,7 +38,7 @@ require (
 	github.com/pkg/sftp v1.13.9 // indirect
 	github.com/rootless-containers/proto/go-proto v0.0.0-20230421021042-4cd87ebadd67 // indirect
 	github.com/russross/blackfriday/v2 v2.1.0 // indirect
-	github.com/sirupsen/logrus v1.9.3 // indirect
+	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/urfave/cli v1.22.17 // indirect
 	github.com/vbatts/go-mtree v0.5.4 // indirect
 	github.com/zitadel/logging v0.6.2 // indirect

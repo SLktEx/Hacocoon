@@ -28,14 +28,13 @@ exec "$@"
 	if err := os.WriteFile(filepath.Join(dir, "incus"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	runtime := &Runtime{project: "test"}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	data := bytes.Repeat([]byte{0, 255, '\n'}, 400000)
 	literal := "--literal ; $(must-not-execute)"
 	var out, diagnostic bytes.Buffer
-	result, err := runtime.ExecEnvironmentStream(ctx, "haco-demo", core.ProcessRequest{WorkingDirectory: "/workspace", Argv: []string{"/bin/sh", "-c", `cat; printf '%s' "$1" >&2; exit 17`, "sh", literal}}, bytes.NewReader(data), &out, &diagnostic)
+	result, err := runtime.execEnvironmentStream(ctx, "haco-demo", core.ProcessRequest{WorkingDirectory: "/workspace", Argv: []string{"/bin/sh", "-c", `cat; printf '%s' "$1" >&2; exit 17`, "sh", literal}}, bytes.NewReader(data), &out, &diagnostic, filepath.Join(dir, "incus"))
 	var exit interface{ ExitCode() int }
 	if !errors.As(err, &exit) || exit.ExitCode() != 17 || result.ExitCode != 17 || !bytes.Equal(out.Bytes(), data) || diagnostic.String() != literal {
 		t.Fatal("stream/options/argv changed", result, err, diagnostic.String())

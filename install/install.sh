@@ -715,7 +715,7 @@ if grep -qi microsoft /proc/sys/kernel/osrelease; then
   $SUDO install -o root -g root -m 0755 "$interop_source" /usr/local/libexec/hacocoon-wsl-interop
   # Capture only the already converted Windows portion before the controller's
   # systemd environment drops the interactive WSL PATH. No Windows conversion.
-  $SUDO env "PATH=$PATH" /usr/bin/python3 -I /usr/local/libexec/hacocoon-wsl-interop --capture-path
+  $SUDO env "PATH=$PATH" "HACO_WINDOWS_SYSTEM_DIRECTORY=${HACO_WINDOWS_SYSTEM_DIRECTORY:-}" /usr/bin/python3 -I /usr/local/libexec/hacocoon-wsl-interop --capture-path
 fi
 configure_hacocoon_controller "$controller_bin"
 printf '==> Reconciling trusted haco-host and controller endpoint\n'

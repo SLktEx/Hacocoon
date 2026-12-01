@@ -1,7 +1,9 @@
 #Requires -Version 7.0
 param(
-    [Parameter(Mandatory=$true)]
+    [Parameter(Mandatory, ParameterSetName="Reclamation")]
     [string]$ReclamationManifest,
+    [Parameter(Mandatory, ParameterSetName="ReleaseUpgrade")]
+    [string]$UpgradePackageRoot,
     [string]$Distro = 'Hacocoon'
 )
 $ErrorActionPreference = 'Stop'
@@ -104,7 +106,7 @@ os.replace(temporary,p)
     [void](Invoke-Wsl @('-u','root','--exec','python3','-c',$policyScript,$Action,$TargetEnvironment) 'Configure only this transfer fixture Environment package Policy')
 }
 
-if (Test-Path -LiteralPath $ReclamationManifest) {
+if ($ReclamationManifest -and (Test-Path -LiteralPath $ReclamationManifest)) {
     throw 'Reclamation manifest already exists.'
 }
 [void][IO.Directory]::CreateDirectory($work)
@@ -139,8 +141,10 @@ try {
         -PrivateKey $privateKey `
         -NativeSSH $nativeSSH `
         -Directory $work `
-        -ReclamationManifest $ReclamationManifest
+        -ReclamationManifest $ReclamationManifest `
+        -UpgradePackageRoot $UpgradePackageRoot
 
+    if ($UpgradePackageRoot) { return }
     if (-not (Test-Path -LiteralPath $ReclamationManifest -PathType Leaf)) {
         throw 'Reclamation transfer fixture did not produce its manifest.'
     }

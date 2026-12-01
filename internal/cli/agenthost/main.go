@@ -18,6 +18,7 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/client/ssh/key"
 	"github.com/SLktEx/Hacocoon/internal/composition"
 	"github.com/SLktEx/Hacocoon/internal/core"
+	"github.com/SLktEx/Hacocoon/internal/platform/wsl/systemdir"
 )
 
 const remoteWorkspacePath = "/workspace"
@@ -91,7 +92,7 @@ func prepareCommand(ctx context.Context, app *composition.App, args []string) er
 		return err
 	}
 
-	clientFS, err := resolveClientFilesystem(ctx)
+	clientFS, err := resolveClientFilesystem(ctx, filepath.Join(systemdir.Path(), "cmd.exe"), "/usr/bin/wslpath")
 	if err != nil {
 		return err
 	}
@@ -108,7 +109,7 @@ func prepareCommand(ctx context.Context, app *composition.App, args []string) er
 		}
 		return fmt.Errorf("SSH private key %q: %w", identityPath, statErr)
 	}
-	identityConfigValue, err := identityForClientConfig(ctx, clientFS, identityPath)
+	identityConfigValue, err := identityForClientConfig(ctx, clientFS, identityPath, "/usr/bin/wslpath")
 	if err != nil {
 		return err
 	}
@@ -229,7 +230,7 @@ func releaseCommand(ctx context.Context, app *composition.App, args []string) er
 	}
 
 	alias := agentSSHAlias(*sessionID)
-	clientFS, err := resolveClientFilesystem(context.WithoutCancel(ctx))
+	clientFS, err := resolveClientFilesystem(context.WithoutCancel(ctx), filepath.Join(systemdir.Path(), "cmd.exe"), "/usr/bin/wslpath")
 	if err != nil {
 		if releaseErr == nil {
 			return errors.Join(
@@ -309,7 +310,7 @@ func reusableSSHConnection(previous managedSSHConfig, alias, identity string, co
 	return connection
 }
 
-func resolveClientFilesystem(ctx context.Context) (clientFilesystem, error) {
+func resolveClientFilesystem(ctx context.Context, cmdExe, wslpath string) (clientFilesystem, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return clientFilesystem{}, fmt.Errorf("resolve home directory: %w", err)
@@ -317,7 +318,7 @@ func resolveClientFilesystem(ctx context.Context) (clientFilesystem, error) {
 	if strings.TrimSpace(os.Getenv("WSL_DISTRO_NAME")) == "" {
 		return clientFilesystem{Home: home}, nil
 	}
-	profileCommand := exec.CommandContext(ctx, "cmd.exe", "/C", "echo", "%USERPROFILE%")
+	profileCommand := exec.CommandContext(ctx, cmdExe, "/D", "/C", "echo", "%USERPROFILE%")
 	profileOutput, err := profileCommand.Output()
 	if err != nil {
 		return clientFilesystem{}, fmt.Errorf("resolve Windows user profile from WSL: %w", err)
@@ -326,7 +327,7 @@ func resolveClientFilesystem(ctx context.Context) (clientFilesystem, error) {
 	if windowsProfile == "" {
 		return clientFilesystem{}, fmt.Errorf("resolve Windows user profile from WSL: %w", core.ErrNotFound)
 	}
-	wslPathCommand := exec.CommandContext(ctx, "wslpath", "-u", windowsProfile)
+	wslPathCommand := exec.CommandContext(ctx, wslpath, "-u", windowsProfile)
 	wslPathOutput, err := wslPathCommand.Output()
 	if err != nil {
 		return clientFilesystem{}, fmt.Errorf("translate Windows user profile for WSL: %w", err)
@@ -338,7 +339,7 @@ func resolveClientFilesystem(ctx context.Context) (clientFilesystem, error) {
 	return clientFilesystem{Home: filepath.Clean(clientHome), WSL: true}, nil
 }
 
-func identityForClientConfig(ctx context.Context, clientFS clientFilesystem, identityPath string) (string, error) {
+func identityForClientConfig(ctx context.Context, clientFS clientFilesystem, identityPath, wslpath string) (string, error) {
 	relative, err := filepath.Rel(clientFS.Home, identityPath)
 	if err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return "~/" + filepath.ToSlash(relative), nil
@@ -346,7 +347,7 @@ func identityForClientConfig(ctx context.Context, clientFS clientFilesystem, ide
 	if !clientFS.WSL {
 		return filepath.Clean(identityPath), nil
 	}
-	command := exec.CommandContext(ctx, "wslpath", "-w", identityPath)
+	command := exec.CommandContext(ctx, wslpath, "-w", identityPath)
 	output, err := command.Output()
 	if err != nil {
 		return "", fmt.Errorf("translate SSH identity path for Windows VS Code: %w", err)

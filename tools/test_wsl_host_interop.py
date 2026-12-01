@@ -43,6 +43,40 @@ class InteropTests(unittest.TestCase):
 
 
 class WindowsPathTests(unittest.TestCase):
+    def test_system_directory_uses_native_installer_path_on_other_drive(self):
+        with tempfile.TemporaryDirectory() as root:
+            drive = Path(root) / 'drive'
+            system = drive / 'Installed Windows' / 'System32'
+            system.mkdir(parents=True)
+            record = Path(root) / 'system32'
+            native = r'D:\Installed Windows\System32'
+            original_lstat = Path.lstat
+            def fixture_lstat(path):
+                actual = original_lstat(path)
+                if path in (record, record.parent):
+                    return types.SimpleNamespace(st_uid=0, st_nlink=actual.st_nlink, st_mode=actual.st_mode)
+                return actual
+            with mock.patch.object(Path, 'lstat', fixture_lstat), mock.patch.object(interop, 'SYSTEM_DIRECTORY', record), mock.patch.object(
+                    interop.subprocess, 'check_output', return_value=str(system) + '\n') as translate:
+                interop.record_system_directory(native, [drive])
+                translate.assert_called_once_with(['/usr/bin/wslpath', '-a', '-u', native], text=True)
+                self.assertEqual(record.readlink(), system)
+                interop.record_system_directory(native, [drive])
+                with self.assertRaises(ValueError):
+                    interop.record_system_directory(native, [Path(root) / 'other'])
+                with self.assertRaises(ValueError):
+                    interop.install_host_system_directory(['incus'], [Path(root) / 'other'])
+                record.unlink()
+                record.write_text('occupied')
+                with self.assertRaises(ValueError):
+                    interop.record_system_directory(native, [drive])
+                self.assertEqual(record.read_text(), 'occupied')
+                record.unlink()
+                record.symlink_to(Path(root) / 'different')
+                with self.assertRaises(ValueError):
+                    interop.record_system_directory(native, [drive])
+                self.assertEqual(record.readlink(), Path(root) / 'different')
+
     def test_only_existing_drive_entries_no_linux_or_traversal(self):
         value = '/usr/local/bin:/mnt/c/Windows/System32:/mnt/q/Tools With Spaces:/mnt/e/absent:/mnt/q/../secret:/mnt/q/bin\nBAD:/mnt/q/Tools With Spaces'
         self.assertEqual(interop.windows_paths(value, ['/mnt/c', '/mnt/q']),

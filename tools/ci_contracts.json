@@ -259,6 +259,7 @@
       "windows-native-client-tests",
       "windows-installer-component-tests",
       "windows-installer-lifecycle",
+      "windows-release-upgrade",
       "windows-egress",
       "windows-interop",
       "windows-access",
@@ -270,6 +271,7 @@
       "shared release-equivalent Windows package",
       "native Windows clients and installer components",
       "packaged Windows/WSL install/restart/reinstall",
+      "public v0.62.0 in-place Windows/WSL upgrade with retained data",
       "egress",
       "Windows/WSL interop",
       "SSH/IDE/transfer",
@@ -304,6 +306,15 @@
         "[fixture] Prepare ConPTY user-input driver",
         "[fixture] Reject Hacocoon test overrides before user path",
         "[product] Exercise cached install, terminate/restart, and reinstall user path"
+      ],
+      "windows-release-upgrade": [
+        "[fixture] Checkout candidate",
+        "[infrastructure] Download shared Windows package",
+        "[infrastructure] Restore trusted Ubuntu 26.04 WSL image cache",
+        "[fixture] Stage release-equivalent installer package",
+        "[fixture] Stage checksum-pinned public v0.62.0 Windows installer",
+        "[product] Install published v0.62.0 through its Windows BAT",
+        "[product] Upgrade populated v0.62.0 WSL installation in place"
       ],
       "windows-egress": [
         "[fixture] Checkout candidate",
@@ -375,6 +386,7 @@
       "windows-native-client-tests",
       "windows-installer-component-tests",
       "windows-installer-lifecycle",
+      "windows-release-upgrade",
       "windows-egress",
       "windows-interop",
       "windows-access",

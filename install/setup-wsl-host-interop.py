@@ -18,6 +18,7 @@ import tempfile
 import uuid
 
 PATH_RECORD = Path('/etc/hacocoon/windows-path.json')
+SYSTEM_DIRECTORY = Path('/etc/hacocoon/windows-system32')
 DISTRIBUTION_RECORD = Path('/etc/hacocoon/windows-distribution.json')
 REGISTRATION_RECORD = Path('/etc/hacocoon/windows-registration.json')
 GUEST_LINUX_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
@@ -56,6 +57,58 @@ def path_record(drives, capture=False):
     if not isinstance(paths, list) or not all(isinstance(p, str) and ':' not in p for p in paths):
         raise ValueError('invalid Windows PATH record')
     return windows_paths(':'.join(paths), drives)
+
+
+def validate_system_directory(target, drives):
+    path = Path(target)
+    if (path.name.lower() != 'system32' or path != path.resolve() or
+            not any(path.is_relative_to(drive) for drive in drives) or not path.is_dir()):
+        raise ValueError('invalid projected Windows system directory')
+    return path
+
+
+def system_directory_link(record, expected=None):
+    # Both the physical record and the trusted Host link live in a root-owned
+    # configuration directory. Never replace an existing file or different link.
+    if expected is not None:
+        record.parent.mkdir(mode=0o755, exist_ok=True)
+    parent = record.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+        raise ValueError('unsafe Windows system directory record parent')
+    if expected is not None:
+        try:
+            record.symlink_to(expected)
+        except FileExistsError:
+            pass
+    try:
+        link = record.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISLNK(link.st_mode) or link.st_uid != 0 or link.st_nlink != 1:
+        raise ValueError('unsafe Windows system directory record')
+    target = record.readlink()
+    if expected is not None and target != expected:
+        raise ValueError('recorded Windows system directory differs')
+    return target
+
+
+def record_system_directory(native_path, drives):
+    # The native installer obtains the Windows system directory from the OS.
+    if native_path:
+        translated = subprocess.check_output(['/usr/bin/wslpath', '-a', '-u', native_path], text=True).rstrip('\n')
+        system_directory_link(SYSTEM_DIRECTORY, validate_system_directory(translated, drives))
+
+
+def install_host_system_directory(incus, drives):
+    target = system_directory_link(SYSTEM_DIRECTORY)
+    if target is None:
+        return
+    validate_system_directory(target, drives)
+    program = ('from pathlib import Path\nimport stat, sys\n' +
+               inspect.getsource(system_directory_link) +
+               '\nsystem_directory_link(Path(sys.argv[1]), Path(sys.argv[2]))')
+    subprocess.run(incus + ['exec', 'haco-host', '--', '/usr/bin/python3', '-I', '-c', program,
+                            str(SYSTEM_DIRECTORY), str(target)], check=True)
 
 
 def distribution_record(capture=False):
@@ -432,6 +485,7 @@ def main():
             raise ValueError("refusing a redirected drive root")
     if sys.argv[1:] == ['--capture-path']:
         path_record(drives, capture=True)
+        record_system_directory(os.environ.get('HACO_WINDOWS_SYSTEM_DIRECTORY'), drives)
         distribution_record(capture=True)
         print('Recorded only WSL-converted Windows PATH entries')
         return
@@ -453,6 +507,7 @@ def main():
     # outside it and use standard tmpfiles to restore the native absolute path.
     subprocess.run(incus + ['exec', 'haco-host', '--disable-stdin=false', '--',
                            '/bin/sh', '-s'], input=SOCKET_LAYOUT, text=True, check=True)
+    install_host_system_directory(incus, drives)
     subprocess.run(incus + ["config", "set", "haco-host", "environment.WSL_INTEROP=/run/WSL/1_interop"], check=True)
     subprocess.run(incus + ["config", "set", "haco-host", "environment.PATH=" + GUEST_LINUX_PATH + ':' + ':'.join(paths)], check=True)
     subprocess.run(incus + ["config", "set", "haco-host", "environment.WSL_DISTRO_NAME=" + distribution], check=True)

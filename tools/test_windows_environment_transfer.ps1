@@ -1,6 +1,6 @@
 # Installed G1 acceptance; called by the existing Windows SSH fixture.
 function Invoke-InstalledEnvironmentTransfer {
-    param([string]$BaseName, [string]$BaseRevision, [string]$PublicKeyWsl, [string]$PrivateKey, [string]$NativeSSH, [string]$Directory, [string]$ReclamationManifest)
+    param([string]$BaseName, [string]$BaseRevision, [string]$PublicKeyWsl, [string]$PrivateKey, [string]$NativeSSH, [string]$Directory, [string]$ReclamationManifest, [string]$UpgradePackageRoot)
     if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Transfer fixture requires the disposable GHA user' }
     $nonce = [guid]::NewGuid().ToString('N').Substring(0,16)
     $source = 'win-ssh-' + $nonce
@@ -64,6 +64,19 @@ git -C "$dir/repository" -c user.name=Transfer -c user.email=transfer@example.in
         $sourceScript = 'set -eu; cd /workspace; test -d .git; printf unpushed > committed-locally; git add committed-locally; git -c user.name=Transfer -c user.email=transfer@example.invalid commit --quiet -m local; printf uncommitted > tracked; printf untracked > untracked; printf rootfs-kept > /root/transfer-marker; printf oci-kept > /var/lib/hacocoon-oci/transfer-marker; git rev-parse HEAD'
         $commit = (Invoke-Checked $NativeSSH ($sshArguments + @($sourceScript)) 'Make real unpushed, uncommitted and untracked work over Windows SSH').Stdout.Trim()
         if ($commit -notmatch '^[a-f0-9]{40}$') { throw 'Source Git commit missing' }
+        if ($UpgradePackageRoot) {
+            $phase = 'in-place-release-upgrade'
+            # Keep the original Environment, generated user key, active grant and
+            # its exact SSH configuration alive across the packaged installer.
+            [void](Invoke-Checked $NativeSSH ($sshArguments + @('cd /workspace && git switch -c upgrade-local')) 'Create a local upgrade branch')
+            $upgrade = Join-Path $PSScriptRoot '../test/e2e/windows/upgrade.py'
+            & python $upgrade --package $UpgradePackageRoot --environment $source --repository $repository --base $BaseName --candidate-commit $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw 'Packaged release upgrade or retained identity check failed.' }
+            $check = 'set -eu; cd /workspace; test "$(git branch --show-current)" = upgrade-local; test "$(git rev-parse HEAD)" = ' + $commit + '; test "$(cat committed-locally)" = unpushed; test "$(cat tracked)" = uncommitted; test "$(cat untracked)" = untracked; test "$(cat /root/transfer-marker)" = rootfs-kept; test "$(cat /var/lib/hacocoon-oci/transfer-marker)" = oci-kept'
+            [void](Invoke-Checked $NativeSSH ($sshArguments + @($check)) 'Read pre-upgrade work and OCI data through the original SSH grant and pinned key')
+            Write-Host 'v0.62.0 in-place upgrade and retained SSH, Git, Environment and OCI data: PASS'
+            return
+        }
         $phase = 'export'
         [void](Invoke-HacoHost @('/usr/local/bin/haco','env','stop',$source) 'Stop transfer source')
         $exported = (Invoke-HacoHost @('/usr/local/bin/haco','env','export','--json',$source,$bundle) 'Export stopped source from trusted Host client').Stdout | ConvertFrom-Json

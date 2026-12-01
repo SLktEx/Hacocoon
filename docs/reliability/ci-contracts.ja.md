@@ -25,6 +25,7 @@ local CI から実行する。権限境界は [CI trust boundary](../../.github/
 | Windows native client 境界 | `windows-installer-e2e`: windows-native-client-tests | packaged install と独立して native client / WSL 境界の focused test を実行する。 |
 | Windows installer component 回帰 | `windows-installer-e2e`: windows-installer-component-tests | ConPTY driver assertion と PowerShell 5.1 の installer、停止待ち、exit、DNS、SSH diagnostic 回帰を独立実行する。 |
 | Windows/WSL install・restart・reinstall | `windows-installer-e2e`: windows-installer-lifecycle | BAT、ConPTY、通常 WSL/Host entry、reinstall 前の terminate、Host データ保持、cold doctor を同一 runner 状態で検証する。 |
+| Windows/WSL の v0.62.0 からの更新 | `windows-installer-e2e`: windows-release-upgrade | SHA-256 を固定した公開版で作業データと SSH 接続を用意し、同じ WSL 登録に候補版の BAT を適用する。環境、Git の変更、Base、スナップショット、OCI Store、Policy の保持と SSH 再接続を検証する。 |
 | installed Environment egress | `windows-installer-e2e`: windows-egress | 独立した fresh packaged install で Environment HTTPS と direct-egress 拒否を検証する。 |
 | Windows/WSL native interop | `windows-installer-e2e`: windows-interop | 独立した fresh packaged install で通常 Host entry と Windows executable/PATH/stdout/stderr interop を検証する。 |
 | SSH・IDE・preview・transfer | `windows-installer-e2e`: windows-access | 独立した fresh packaged install で strict OpenSSH、VS Code、preview、transfer を検証し、専用 interop probe は重複させない。 |

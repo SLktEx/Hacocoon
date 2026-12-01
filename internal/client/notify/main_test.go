@@ -307,9 +307,9 @@ func TestNativeDiagnosticIsBoundedAndCannotPublishFreeText(t *testing.T) {
 	}
 }
 func TestWindowsNotificationDoesNotBypassNativeInterop(t *testing.T) {
-	n := windowsNotifier().(windowsReviewNotifier)
+	n := windowsNotifier("/system/fixture/powershell.exe").(windowsReviewNotifier)
 	cmd := n.command(context.Background(), "title", "body")
-	if cmd.Args[0] != "powershell.exe" || strings.Contains(strings.Join(cmd.Args, " "), " /init ") {
+	if cmd.Args[0] != "/system/fixture/powershell.exe" || strings.Contains(strings.Join(cmd.Args, " "), " /init ") {
 		t.Fatal("Windows notification must preserve the normal interop boundary")
 	}
 }

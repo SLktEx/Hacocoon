@@ -916,6 +916,7 @@ if (-not $SkipIncus) {
 Write-Step "Running common Ubuntu install.sh inside '$InstanceName'"
 & wsl.exe @managedDistributionArgs --user root --exec env `
     "HACO_INSTALL_USER=$loginUser" `
+    "HACO_WINDOWS_SYSTEM_DIRECTORY=$([Environment]::SystemDirectory)" `
     "HACO_BUNDLE_ROOT=$linuxAssetRoot" `
     "HACO_BOOTSTRAP_SKIP_INCUS=$skipIncusValue" `
     "HACO_BOOTSTRAP_GRANT_INCUS_ADMIN=$grantIncusAdminValue" `
