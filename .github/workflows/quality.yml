@@ -40,6 +40,21 @@ jobs:
           go-version: 1.27.x
           check-latest: true
           cache: false
+      - name: Inspect public release coverage measurements
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=https://sonarcloud.io/api/measures
+          metrics=new_coverage,new_lines_to_cover,new_uncovered_lines,new_conditions_to_cover,new_uncovered_conditions
+          for selector in branch=main pullRequest=776; do
+            curl -fsSG --retry 2 "$api/component" --data-urlencode component=SLktEx_Hacocoon \
+              --data-urlencode "$selector" --data-urlencode "metricKeys=$metrics" |
+              jq -c --arg selector "$selector" '{selector:$selector,measurements:.component.measures}'
+          done
+          curl -fsSG --retry 2 "$api/component_tree" --data-urlencode component=SLktEx_Hacocoon \
+            --data-urlencode pullRequest=776 --data-urlencode qualifiers=FIL \
+            --data-urlencode "metricKeys=$metrics" --data-urlencode ps=200 |
+            jq -c '.components[] | select(.measures | any(.metric == "new_lines_to_cover")) | {path,measures}'
       - name: Lint changed code
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
