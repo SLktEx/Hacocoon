@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,13 +66,27 @@ func (p *eventReviewPeer) Exchange(ctx context.Context, msg desktopreview.Messag
 	return p.session.Handle(ctx, msg), nil
 }
 
+func notificationRequest(id string) eventReviewFixture {
+	return eventReviewFixture{request: core.ApprovalRequest{RequestID: id, CapabilityRequest: core.CapabilityRequest{
+		Environment: "dev", EnvironmentInstance: "env-" + strings.Repeat("b", 32), Capability: "network.egress",
+		Action: "connect", Resource: "example.invalid:443"}}}
+}
+
+func confirmOneTimeAnswer(t *testing.T, ctx context.Context, events chan<- nativeActivation, pages pageObserver, page desktopreview.ToastPage) desktopreview.ToastPage {
+	t.Helper()
+	for len(page.Inputs) == 0 {
+		events <- nativeActivation{argument: page.Nonce + ":next"}
+		page = pages.next(t, ctx)
+	}
+	events <- nativeActivation{argument: page.Nonce + ":choose", inputs: map[string]string{"scope": "once", "policy": "ask"}}
+	return pages.next(t, ctx)
+}
+
 func TestNativeEventLoopKeepsReadOnlyOpenSeparateFromExplicitDecision(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	id := strings.Repeat("a", 32)
-	fixture := eventReviewFixture{request: core.ApprovalRequest{RequestID: id, CapabilityRequest: core.CapabilityRequest{
-		Environment: "dev", EnvironmentInstance: "env-" + strings.Repeat("b", 32), Capability: "network.egress",
-		Action: "connect", Resource: "example.invalid:443"}}}
+	fixture := notificationRequest(id)
 	peer := &eventReviewPeer{session: &desktopreview.Session{Client: fixture}}
 	pages := make(pageObserver, 4)
 	manager := &desktopreview.ToastManager{Exchange: peer, Surface: pages}
@@ -96,12 +111,7 @@ func TestNativeEventLoopKeepsReadOnlyOpenSeparateFromExplicitDecision(t *testing
 	}
 	tick <- time.Now()
 	page := pages.next(t, ctx)
-	for len(page.Inputs) == 0 {
-		events <- nativeActivation{argument: page.Nonce + ":next"}
-		page = pages.next(t, ctx)
-	}
-	events <- nativeActivation{argument: page.Nonce + ":choose", inputs: map[string]string{"scope": "once", "policy": "ask"}}
-	page = pages.next(t, ctx)
+	page = confirmOneTimeAnswer(t, ctx, events, pages, page)
 	if len(submissions) != 0 {
 		t.Fatal("opening a page submitted a decision")
 	}
@@ -123,5 +133,65 @@ func TestNativeEventLoopKeepsReadOnlyOpenSeparateFromExplicitDecision(t *testing
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("session did not reap its decision worker")
+	}
+}
+
+type unavailableEventSurface struct {
+	pageObserver
+	refuse atomic.Bool
+	err    error
+}
+
+func (s *unavailableEventSurface) Show(ctx context.Context, id string, page desktopreview.ToastPage) error {
+	if s.refuse.Load() {
+		return s.err
+	}
+	return s.pageObserver.Show(ctx, id, page)
+}
+
+func TestNativeEventLoopReturnsDisplayFailuresWithoutResending(t *testing.T) {
+	for _, stage := range []string{"refresh", "page", "receipt"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			pages := make(pageObserver, 2)
+			surface := &unavailableEventSurface{pageObserver: pages, err: errors.New("display unavailable")}
+			peer := &eventReviewPeer{session: &desktopreview.Session{Client: notificationRequest(strings.Repeat("a", 32))}}
+			manager := &desktopreview.ToastManager{Exchange: peer, Surface: surface}
+			events := make(chan nativeActivation)
+			tick := make(chan time.Time, 1)
+			end := make(chan error, 1)
+			var submissions atomic.Int32
+			go func() {
+				end <- serveNativeEvents(ctx, manager, events, tick, func(context.Context, *desktopreview.ToastSubmission) (desktopreview.Reply, error) {
+					submissions.Add(1)
+					// The sending page has succeeded. Losing the receipt must terminate
+					// this session without dispatching the explicit answer again.
+					surface.refuse.Store(true)
+					return desktopreview.Reply{}, errors.New("receipt unavailable")
+				})
+			}()
+			surface.refuse.Store(stage == "refresh")
+			tick <- time.Now()
+			if stage == "page" {
+				page := pages.next(t, ctx)
+				surface.refuse.Store(true)
+				events <- nativeActivation{argument: page.Nonce + ":next"}
+			}
+			if stage == "receipt" {
+				page := confirmOneTimeAnswer(t, ctx, events, pages, pages.next(t, ctx))
+				events <- nativeActivation{argument: page.Nonce + ":deny"}
+			}
+			if err := receiveReviewResult(t, ctx, end); !errors.Is(err, surface.err) {
+				t.Fatal("lost notification display error", err)
+			}
+			var want int32
+			if stage == "receipt" {
+				want = 1
+			}
+			if got := submissions.Load(); got != want {
+				t.Fatalf("submitted %d decisions, want %d", got, want)
+			}
+		})
 	}
 }
