@@ -75,6 +75,13 @@ retained; automatic garbage collection is not included.
 
 Component tests cover reused PIDs, WSL/native boots, same-namespace restart,
 adoption, concurrency, interrupted moves and hostile metadata. The packaged
-Windows restart gate verifies current marker identity and retained dnsmasq records
-before an installer rerun. Repository tests, hosted provider acceptance and
-installation on an existing user's machine remain separate claims.
+Windows restart gate verifies current marker identity and an exact transition
+receipt before an installer rerun. A record present during guard preflight must
+be archived, with its pre-restart digest verified by the gate. Incus 7.0.2 may
+remove the dnsmasq record during normal network shutdown; a matching receipt
+proving absence at preflight, followed by a current record and healthy Host,
+is also valid. Missing archive evidence alone is not a pass. The guard emits
+the completed transition after committing its marker, without exposing provider
+contents. This does not identify how or why a record became absent.
+Repository tests, hosted provider acceptance and installation on an existing
+user's machine remain separate claims.

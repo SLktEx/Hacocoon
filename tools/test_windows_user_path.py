@@ -417,6 +417,42 @@ class EnvironmentBoundaryTest(unittest.TestCase):
             self.assertEqual(gate.inherited_child_environment(), {"RUNNER_TEMP": "fixture-directory"})
 
 
+class BootGuardTransitionTest(unittest.TestCase):
+    previous = {"boot": "old", "init_start": 10, "pidns": 20}
+    current = {"boot": "new", "init_start": 30, "pidns": 40}
+    digest = "a" * 64
+
+    def receipt(self, outcome, **changes):
+        receipt = {"previous": self.previous, "current": self.current, "dnsmasq": outcome}
+        receipt.update(changes)
+        return gate.BOOT_TRANSITION_PREFIX + json.dumps(receipt)
+
+    def check(self, journal, before=None, after=None):
+        return gate.assert_boot_guard_transition(self.previous, self.current, self.digest,
+                                                 before or {}, after or {}, journal)
+
+    def test_provider_removed_record_is_accepted_only_with_matching_receipt(self):
+        self.assertEqual(self.check(self.receipt("absent")), "absent")
+        for journal in ("", self.receipt("absent", previous=self.current),
+                        self.receipt("unknown"), self.receipt("absent") + "\n" + self.receipt("absent")):
+            with self.subTest(journal=journal), self.assertRaises(RuntimeError):
+                self.check(journal)
+
+    def test_archived_record_must_match_exact_previous_contents_and_be_new(self):
+        journal = self.receipt("archived")
+        self.assertEqual(self.check(journal, after={"new": self.digest}), "archived")
+        for before, after in (({}, {}), ({}, {"new": "b" * 64}),
+                              ({"old": self.digest}, {"old": self.digest})):
+            with self.subTest(before=before, after=after), self.assertRaises(RuntimeError):
+                self.check(journal, before, after)
+
+    def test_old_archive_must_not_change_and_namespace_must_change(self):
+        with self.assertRaisesRegex(RuntimeError, "archive was changed"):
+            self.check(self.receipt("absent"), {"old": self.digest}, {})
+        with self.assertRaisesRegex(RuntimeError, "new PID namespace"):
+            gate.assert_boot_guard_transition(self.previous, self.previous, self.digest, {}, {}, "")
+
+
 class JourneyModeTest(unittest.TestCase):
     def test_fresh_only_stops_before_restart_and_reinstall(self):
         phases = []
