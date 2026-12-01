@@ -200,6 +200,11 @@ class Guard:
                     os.fsync(entityfd)
                 os.fsync(statefd)
             self.write_marker(statefd)
+            if previous is not None:
+                host_record = any((kind, entity, name) == ('networks', 'haco-host0', 'dnsmasq.pid')
+                                  for kind, entity, name, _, _ in records)
+                return {'previous': previous, 'current': self.identity,
+                        'dnsmasq': 'archived' if host_record else 'absent'}
 
 
 def main():
@@ -207,11 +212,18 @@ def main():
         print('haco-incus-boot-guard: requires root; usage: [--initialize]', file=sys.stderr)
         return 2
     try:
-        Guard('/var/lib/incus', namespace_identity()).run(bool(sys.argv[1:]))
+        transition = Guard('/var/lib/incus', namespace_identity()).run(bool(sys.argv[1:]))
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         # Never emit arbitrary provider contents or subprocess output.
         print('haco-incus-boot-guard: cannot safely prepare PID records; check provider state and rerun the installer', file=sys.stderr)
         return 1
+    if transition is not None:
+        # Report a completed namespace transition, not a guess about how the
+        # previous daemon stopped. No provider contents or paths are logged.
+        try:
+            print('haco-incus-boot-guard: transition ' + json.dumps(transition), flush=True)
+        except OSError:
+            pass  # Logging cannot invalidate a committed, safe transition.
     return 0
 
 
