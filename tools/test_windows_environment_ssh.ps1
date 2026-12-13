@@ -156,6 +156,42 @@ try {
     $NativeKeygen = Join-Path $env:WINDIR 'System32\OpenSSH\ssh-keygen.exe'
     if (-not (Test-Path -LiteralPath $NativeSSH)) { throw 'Windows standard OpenSSH is unavailable' }
 
+    # Exercise the implicit default Image before this fixture builds a custom
+    # Base or grants any Environment network access. Only the disposable runner
+    # profile receives desktop SSH settings; manual invocations keep theirs.
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        $PrimaryPhase = 'fresh-default-ssh'
+        $freshPolicy = (Invoke-HacoHost @('/usr/local/bin/haco', 'config', '--json') 'Observe fresh default-deny Policy').Stdout | ConvertFrom-Json -AsHashtable
+        if ($freshPolicy.revision -cnotmatch '^sha256:[a-f0-9]{64}$' -or $freshPolicy.policy.default -cne 'deny' -or
+            @($freshPolicy.policy.rules).Count -ne 0 -or
+            ($freshPolicy.policy.ContainsKey('saved_decisions') -and @($freshPolicy.policy.saved_decisions).Count -ne 0)) {
+            throw 'Fresh SSH requires default-deny Policy without rules or saved approvals'
+        }
+        $freshDefaultImage = (Invoke-HacoHost @('/usr/local/bin/haco', 'image', 'default') 'Read installed default Image').Stdout.Trim()
+        if ([string]::IsNullOrWhiteSpace($freshDefaultImage)) { throw 'Installed default Image is missing' }
+        $EnvironmentAttempted = $true
+        $freshEnvironment = (Invoke-HacoHost @('/usr/local/bin/haco', 'open', '--new', '--name', $EnvironmentName, '--client', 'none', '--json') 'Open ordinary Environment with implicit default Image').Stdout | ConvertFrom-Json
+        if ($freshEnvironment.name -cne $EnvironmentName -or $freshEnvironment.base.name -cne $freshDefaultImage -or
+            -not $freshEnvironment.owned_workspace -or [string]::IsNullOrWhiteSpace($freshEnvironment.runtime_ref)) {
+            throw 'Ordinary open did not create the expected default-Image Environment and owned Workspace'
+        }
+        [void](Invoke-HacoHost @('/usr/local/bin/haco', 'ssh', 'setup', $EnvironmentName) 'Prepare ordinary fresh desktop SSH settings')
+        $freshSSH = Invoke-Checked $NativeSSH @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', "haco-$EnvironmentName",
+            'test -d /workspace && test ! -e /var/lib/hacocoon-control.sock && printf "fresh-default-ssh-ok\n" > /workspace/haco-fresh-ssh-marker && cat /workspace/haco-fresh-ssh-marker') 'Write and read fresh Workspace through native Windows SSH'
+        if ($freshSSH.Stdout.Trim() -cne 'fresh-default-ssh-ok') { throw 'Fresh Windows SSH did not complete the Workspace write/read' }
+        $freshPolicyAfter = (Invoke-HacoHost @('/usr/local/bin/haco', 'config', '--json') 'Verify Policy unchanged by ordinary open and SSH').Stdout | ConvertFrom-Json
+        if ($freshPolicyAfter.revision -cne $freshPolicy.revision) { throw 'Fresh SSH changed default-deny Policy' }
+        [void](Invoke-HacoHost @('/usr/local/bin/haco', 'env', 'delete', '-f', $EnvironmentName) 'Delete fresh default-Image Environment and its owned Workspace')
+        $freshRemaining = (Invoke-HacoHost @('/usr/local/bin/haco', 'env', 'list', '--json') 'Confirm fresh Environment deletion').Stdout | ConvertFrom-Json
+        if (@($freshRemaining | Where-Object name -CEQ $EnvironmentName).Count -ne 0 -or
+            (Test-Path -LiteralPath (Join-Path $env:USERPROFILE ".ssh/hacocoon/$EnvironmentName.conf"))) {
+            throw 'Fresh Environment or owned desktop SSH configuration remains after deletion'
+        }
+        $EnvironmentAttempted = $false
+        Write-Host 'FRESH DEFAULT IMAGE / DEFAULT-DENY / WINDOWS SSH: PASS'
+        $PrimaryPhase = 'native-probes'
+    }
+
     # The private key is born and remains on Windows. Only the .pub path is
     # handed to haco-host through the B1 drive projection.
     [void](Invoke-Checked $NativeKeygen @('-q', '-t', 'ed25519', '-N', '', '-f', $PrivateKey) 'Generate Windows-owned acceptance SSH key')

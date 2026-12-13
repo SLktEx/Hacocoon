@@ -16,6 +16,7 @@ import (
 
 	"github.com/SLktEx/Hacocoon/internal/controller/api"
 	"github.com/SLktEx/Hacocoon/internal/controller/transport"
+	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/host/recipes"
 	"github.com/SLktEx/Hacocoon/internal/host/setup"
 )
@@ -23,6 +24,32 @@ import (
 type productSetupFixture struct{ failure error }
 
 type productSetupChildFixture struct{ failure error }
+
+type initialImageSetupFixture struct{}
+
+func (initialImageSetupFixture) SetupHost(ctx context.Context, _ recipes.Update) error {
+	return hostsetup.Step(ctx, "default_image_build", func() error {
+		return errors.Join(core.ErrRecoveryRequired, errors.New("SECRET-Packer-child-output"))
+	})
+}
+
+func TestProductSetupInitialImageFailureKeepsRecoveryActionableAndPrivate(t *testing.T) {
+	for _, language := range []string{"en", "ja"} {
+		t.Run(language, func(t *testing.T) {
+			t.Setenv("HACO_UI_LANGUAGE", language)
+			t.Setenv("HACO_CONTROL_SOCKET", productSetupServiceServer(t, initialImageSetupFixture{}))
+			var stdout, stderr bytes.Buffer
+			if code := setup(context.Background(), nil, &stdout, &stderr); code != 1 || stdout.Len() != 0 || strings.Contains(stderr.String(), "SECRET") {
+				t.Fatalf("unconfirmed image or private output surfaced: code=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+			}
+			for _, want := range []string{"[failed] default_image_build reason=recovery_required", "haco image list --all --json", "Packer receipt", "haco image default IMAGE", "haco setup"} {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("missing safe recovery %q in %s", want, stderr.String())
+				}
+			}
+		})
+	}
+}
 
 func (f productSetupChildFixture) SetupHost(ctx context.Context, _ recipes.Update) error {
 	return hostsetup.Step(ctx, "base_build_defaults", func() error { return f.failure })

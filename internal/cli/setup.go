@@ -123,7 +123,11 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintln(stderr, "[succeeded] controller_readiness")
 	requestID := ""
+	initialImageFailed := false
 	setupErr := client.SetupHostProgress(ctx, update, func(id string, e hostsetup.Event) {
+		if e.Stage == "default_image_build" && e.State == "failed" {
+			initialImageFailed = true
+		}
 		if requestID == "" {
 			requestID = id
 			_, _ = fmt.Fprintln(stderr, cliMessage("setup.request"), id)
@@ -148,6 +152,9 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err := setupErr; err != nil {
 		_, _ = fmt.Fprintln(stderr, cliMessage("setup.unconfirmed"))
 		_, _ = fmt.Fprintln(stderr, cliMessage("setup.inspect_before_retry"))
+		if initialImageFailed {
+			_, _ = fmt.Fprintln(stderr, cliMessage("setup.initial_image_recovery"))
+		}
 		_, _ = fmt.Fprintln(stderr, cliMessage("daily.journal"))
 		if requestID != "" {
 			_, _ = fmt.Fprintln(stderr, cliMessage("setup.find_request"), requestID)

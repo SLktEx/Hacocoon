@@ -114,7 +114,10 @@ class NativeRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Real VS Code'):
             runner.verify_acceptance_result(name, subprocess.CompletedProcess([], 0, marker), True)
         runner.verify_acceptance_result(name, subprocess.CompletedProcess([], 0, marker))
-        runner.verify_acceptance_result(name, subprocess.CompletedProcess([], 0, marker + '\nVS CODE REMOTE ENVIRONMENT: PASS'), True)
+        desktop_markers = marker + '\nVS CODE REMOTE ENVIRONMENT: PASS'
+        with self.assertRaisesRegex(RuntimeError, 'Fresh default Image SSH'):
+            runner.verify_acceptance_result(name, subprocess.CompletedProcess([], 0, desktop_markers), True)
+        runner.verify_acceptance_result(name, subprocess.CompletedProcess([], 0, desktop_markers + '\nFRESH DEFAULT IMAGE / DEFAULT-DENY / WINDOWS SSH: PASS'), True)
 
     def test_capture_and_exit_status(self):
         result = runner.run_acceptance([sys.executable, '-c', "import sys;print('marker');sys.exit(17)"], timeout=5)
