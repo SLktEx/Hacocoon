@@ -143,12 +143,68 @@ func TestArtifactImportFailureAndUnknownReplyRetainReceiptWithoutRetry(t *testin
 	}
 }
 
+type workerExecutionCase struct {
+	name                             string
+	exitCode                         int
+	stdout, stderr                   string
+	stdoutTruncated, stderrTruncated bool
+}
+
+func TestWorkerExecutionUsesPrivateProducerFields(t *testing.T) {
+	for _, tc := range []workerExecutionCase{
+		{"complete", 7, "fixture output", "fixture error", false, false},
+		{"stdout-truncated", 73, strings.Repeat("x", 16384), "fixture error", true, false},
+		{"stderr-truncated", 73, "fixture output", strings.Repeat("y", 16384), false, true},
+		{"both-truncated", 73, strings.Repeat("x", 16384), strings.Repeat("y", 16384), true, true},
+		{"timeout-exit-unknown", -1, "fixture output", "fixture error", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireWorkerExecutionProducerFields(t, tc)
+		})
+	}
+}
+
+func requireWorkerExecutionProducerFields(t *testing.T, tc workerExecutionCase) {
+	t.Helper()
+	directory := t.TempDir()
+	id := strings.Repeat("e", 32)
+	// build.py Build.run writes these private keys, not core's JSON names.
+	record := map[string]any{"id": id, "base_name": "tools", "state": "failed", "stage": "init",
+		"execution": map[string]any{"exit_code": tc.exitCode, "stdout": tc.stdout, "stderr": tc.stderr,
+			"stdout_truncated": tc.stdoutTruncated, "stderr_truncated": tc.stderrTruncated}}
+	if err := saveReceipt(directory, record); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "receipt.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := importFunc(func(context.Context, io.Reader, basebuild.ImportRequest) (basebuild.Result, error) {
+		t.Fatal("failed worker initiated import")
+		return basebuild.Result{}, nil
+	})
+	got, err := finishBuild(context.Background(), directory, id, basebuild.ImportRequest{Name: "tools"}, client, errors.New("private subprocess text"))
+	if !errors.Is(err, core.ErrRuntimeUnavailable) || got.State != "failed" || got.Stage != "init" || got.Builder != "haco-packer-"+id || got.Execution == nil {
+		t.Fatal("failed worker classification or identity changed")
+	}
+	if got.Execution.ExitCode != tc.exitCode || got.Execution.Stdout != tc.stdout || got.Execution.Stderr != tc.stderr || got.Execution.StdoutTruncated != tc.stdoutTruncated || got.Execution.StderrTruncated != tc.stderrTruncated {
+		t.Fatalf("private producer fields lost: exit=%d stdout_truncated=%t stderr_truncated=%t", got.Execution.ExitCode, got.Execution.StdoutTruncated, got.Execution.StderrTruncated)
+	}
+	after, readErr := os.ReadFile(path)
+	if readErr != nil || string(after) != string(before) {
+		t.Fatal("worker failure changed its retained receipt")
+	}
+}
+
 func TestWorkerFailureReceiptPreservesIdentityAndBoundsPrivateOutput(t *testing.T) {
 	for _, state := range []string{"failed", "recovery-required", "missing", "malformed", "symlink", "oversize"} {
 		t.Run(state, func(t *testing.T) {
 			directory := t.TempDir()
 			id := strings.Repeat("d", 32)
-			record := map[string]any{"state": state, "stage": "build", "execution": core.ExecutionResult{ExitCode: 73, Stdout: strings.Repeat("x", 20000), Stderr: strings.Repeat("y", 20000)}}
+			record := map[string]any{"state": state, "stage": "build", "execution": map[string]any{
+				"exit_code": 73, "stdout": strings.Repeat("x", 20000), "stderr": strings.Repeat("y", 20000),
+				"stdout_truncated": false, "stderr_truncated": false}}
 			path := filepath.Join(directory, "receipt.json")
 			switch state {
 			case "missing":
