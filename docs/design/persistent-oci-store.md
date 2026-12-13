@@ -97,6 +97,52 @@ runtime directory, `/run`, or Windows authority is shared. Registry credentials
 are not provisioned into a Store by Hacocoon. Treat Store contents as untrusted
 Environment data and do not attach them to the trusted Host.
 
+## Docker in the managed Base
+
+The managed `ubuntu-26.04-openssh` Base recipe installs pinned Docker static
+binaries alongside nerdctl. Docker's engine-side binaries and private containerd
+service belong to that Base. The containerd service stores data below
+`/var/lib/hacocoon-oci/docker/containerd/daemon` and uses
+`/run/docker/containerd/containerd.sock`; it does not replace nerdctl's service or
+socket. The Base writes the existing managed Docker data/transient roots before
+the first boot, so normal Environment initialization can validate the same layout
+without changing active daemon storage. Docker retains its upstream storage-driver
+selection; the recipe does not enable experimental image-store migration.
+
+Both Docker services require `/var/lib/hacocoon-oci` to be a mount point. They are
+installed without being enabled or started. This avoids both first-boot writes to
+an unconfigured root and automatic restart-policy execution from copied Store
+metadata. After ordinary Environment creation and initialization, a guest
+administrator can explicitly start Docker:
+
+```bash
+# Inside the prepared Environment with an attached OCI Store, as guest root.
+systemctl start docker.service
+docker info
+```
+
+This starts the private containerd dependency as well; stopping or restarting
+Docker propagates to that dependency. Explicit start may resume containers whose
+stored restart policy requests it. Environment stop preserves the Store, and
+Docker requires another explicit start after resuming the Environment unless the
+user has deliberately enabled the service. An Environment without an OCI Store
+can use the CLI but these services do not start. The Base grants no additional
+nesting authority, Docker group membership or registry credentials. Workloads can
+run as non-root users; daemon administration remains a separate guest privilege.
+Registry operations still require the existing credential-free daemon proxy and
+exact Policy permissions.
+
+The recipe and configuration are repository-tested. The existing required
+`TestRealIncusPackerBaseBuildE2E` also builds the shipped recipe and exercises an
+ordinary Workspace with an owned OCI Store: explicit Docker startup, an offline
+UID 1000 workload, stop/resume without automatic Docker startup, and continued
+use of the same image and Workspace. These checks require actual Incus execution;
+their test definitions alone do not establish acceptance. Copied Host image reuse
+and Snapshot compatibility still need separate acceptance for this Docker version
+and layout. See the
+[Base recipe](../../internal/adapters/incus/defaults/ubuntu-26.04-openssh/README.md)
+for its build entry and pinned versions.
+
 ## Default Environment creation flow
 
 Status: **partial**. Default copy/reuse and opt-out are implemented. The bounded

@@ -67,7 +67,7 @@ func (p *SandboxProvider) startContainerdMaintenance(ctx context.Context, ref, g
 // loaded from retained data. Keep version acceptance explicit until other native
 // versions are tested. No restart labels, container records or policies are edited.
 const containerdMaintenanceStart = `set -eu
-for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.service containerd.service buildkit.service; do
+for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.service hacocoon-docker-containerd.service containerd.service buildkit.service; do
  test "$(systemctl show --property=LoadState --value "$unit")" = masked
  case "$(systemctl show --property=ActiveState --value "$unit")" in inactive|failed) ;; *) exit 40 ;; esac
 done
