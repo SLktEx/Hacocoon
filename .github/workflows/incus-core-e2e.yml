@@ -278,7 +278,7 @@ jobs:
       - name: "[fixture] Prepare normal-user haco CLI acceptance"
         run: bash tools/ci-incus-storage-cli.sh setup
       - name: "[product] Establish normal Environment creation and exec against Incus-owned Btrfs"
-        run: bash tools/ci-incus-storage-cli.sh test
+        run: bash tools/ci-incus-storage-cli.sh test 300 20
       - name: "[product] Verify standard Host tools and offline Store image reuse"
         run: |
           go test -c -o "$RUNNER_TEMP/persistent-copy.test" ./internal/adapters/incus
@@ -358,6 +358,8 @@ jobs:
       - name: "[infrastructure] Prepare pinned OCI runtime transfer assets"
         run: bash tools/ci-incus-storage-scenarios.sh prepare-oci
       - name: "[product] Verify retained Bases, aggregate snapshots and component COW"
+        env:
+          HACO_E2E_WORKSPACE_STORAGE_BYTES: "1073741824"
         run: bash tools/ci-incus-storage-scenarios.sh snapshots
       - name: "[fixture] Capture storage CLI diagnostics"
         if: failure()

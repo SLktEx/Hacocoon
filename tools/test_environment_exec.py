@@ -19,6 +19,8 @@ def main():
     parser.add_argument("image")
     parser.add_argument("--duration-seconds", type=int, default=0,
                         help="also observe a quiet exec for 1–86400 seconds (default: disabled)")
+    parser.add_argument("--parallel-environments", type=int, choices=(4, 10, 20), default=4,
+                        help="stage independent offline Environments through 1, 2, 4, then 10/20 (default: 4)")
     options = parser.parse_args()
     if not 0 <= options.duration_seconds <= 86400:
         parser.error("--duration-seconds must be between 1 and 86400, or 0 to disable")
@@ -59,7 +61,7 @@ def main():
             cleanup_environment(name, original, invoke, rows, sys.exc_info()[1])
     assert rows() == baseline
     print("ENVIRONMENT EXEC / EXIT 17 / STREAM / CANCEL / STOPPED REFUSAL: PASS")
-    verify_parallel(product, image)
+    verify_parallel(product, image, options.parallel_environments)
 
 
 if __name__ == "__main__":

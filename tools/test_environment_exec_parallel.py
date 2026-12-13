@@ -2,16 +2,49 @@
 
 import copy
 import json
+import os
+from pathlib import Path
 import subprocess
 import sys
 import time
 import unittest
 
 from environment_exec_cancel import cleanup_process
-from environment_exec_parallel import read_receipt, read_rows, require_distinct_owners, stop_children
+from environment_exec_parallel import read_receipt, read_rows, require_distinct_owners, stop_children, verify_parallel
 
 
 class ParallelObservationTests(unittest.TestCase):
+    def test_invalid_scale_refused_before_product_access(self):
+        for count in (True, 0, 1, 2, 3, 21, 100, -1, "20", 20.0, None):
+            with self.subTest(count=count):
+                with self.assertRaisesRegex(ValueError, "must be 4, 10 or 20"):
+                    verify_parallel("not-a-product", "not-an-image", count)
+
+    def test_cli_invalid_scale_refused_before_product_access(self):
+        driver = Path(__file__).with_name("test_environment_exec.py")
+        env = dict(os.environ, GITHUB_ACTIONS="true", HACO_CI_RUNNER_ENVIRONMENT="github-hosted")
+        for value in ("0", "21", "100", "20.0", "bad"):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [sys.executable, str(driver), "not-a-product", "not-an-image", "--parallel-environments", value],
+                    env=env, capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--parallel-environments", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_shell_invalid_scale_refused_before_host_mutation(self):
+        driver = Path(__file__).with_name("ci-incus-storage-cli.sh")
+        env = dict(os.environ, GITHUB_ACTIONS="false")
+        for value in ("0", "21", "100", "20.0", "bad", "20;exit 0"):
+            with self.subTest(value=value):
+                result = subprocess.run(["bash", str(driver), "test", "300", value],
+                                        env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("parallel Environment count must be 4, 10 or 20", result.stderr)
+                self.assertNotIn("requires", result.stderr)
+
     def read(self, data, expected=b"PARALLEL-READY owned\n"):
         # Real pipes exercise bounded reads, EOF and malicious guest output.
         process = subprocess.Popen(

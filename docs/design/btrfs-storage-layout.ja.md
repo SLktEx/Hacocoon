@@ -174,9 +174,13 @@ nerdctl/containerd/BuildKit の版、native snapshotter、ビルド済みイメ�
 
 計測区間は、従来の集約試験による合成 Git/rootfs/OCI データ準備の後から始まります。
 新しいデータの書き込みと unlink は所有権を確認したゲスト内だけで行い、Snapshot、
-コピー、リソース削除には既存の公開ライフサイクルを使います。8 MiB の乱数ファイルを
-保存し、Snapshot を残したまま元の Workspace から削除して、復元・コピーします。
-最後のコピーにだけ別の 8 MiB ファイルを書き込みます。保存した Snapshot と復元元を
+コピー、リソース削除には既存の公開ライフサイクルを使います。既定では 8 MiB の乱数
+ファイルを保存し、Snapshot を残したまま元の Workspace から削除して、復元・コピーします。
+最後のコピーにだけ同じサイズの別ファイルを書き込みます。試験入力
+`HACO_E2E_WORKSPACE_STORAGE_BYTES=1073741824` は、この Workspace 区間の各ファイルだけを
+1 GiB にします。空または `8388608` は既定値を維持し、それ以外は試験リソース作成前に
+拒否します。独立書き込み後のコピーには合計 2 GiB の計測データが入ります。rootfs の
+ファイルと通常の単体試験入力は 8 MiB のままです。保存した Snapshot と復元元を
 削除して残るコピーを計測した後、そこから両ファイルを削除します。既存の Git・内容・
 所有権・後片付けの検査は維持します。
 
@@ -193,8 +197,21 @@ nerdctl/containerd/BuildKit の版、native snapshotter、ビルド済みイメ�
 一時停止し、停止済みのものは起動しません。物理領域の読み取りと再開の前に、識別・
 世代・接続先・一時停止状態を再確認します。不明な状態や観測失敗では推測で後片付けせず、
 一時停止したインスタンスを含めて調査用に残します。観測一回は二分、各コマンドは一分を
-上限とし、固定ファイルはリンク数一の通常ファイルかつ正確に 8 MiB である必要があります。
-backing subvolume、loop デバイス、mount を直接変更しません。
+上限とし、固定ファイルはリンク数一の通常ファイルかつ選択した正確なサイズである必要が
+あります。ハッシュは小さなバッファで順次計算し、読み取りの間で取消を確認します。試験
+本体の 45 分と test runner の 55 分の上限は変更しません。backing subvolume、loop
+デバイス、mount を直接変更しません。
+
+1 GiB の各ファイルを書き込む前に管理プールを再確認し、Btrfs と backing file が置かれた
+ファイルシステムの両方に 8 GiB 以上の利用可能容量を要求します。追加負荷の予算は、CoW
+による削減を仮定せず saved/restored/copy と delta の四ファイル分を取り、既存の集約
+archive 上限である 4 GiB を余裕として加えたものです。Linux の
+[`statfs`](https://man7.org/linux/man-pages/man2/statfs.2.html) の available block と、
+[`statvfs`](https://man7.org/linux/man-pages/man3/statvfs.3.html) に記載された fragment
+単位を使い、特権ユーザー用の予約領域を含めません。値が不明・不整合、読み取り専用、
+容量不足の場合は書き込みを拒否して試験環境を保持します。これは観測時点での開始条件で、
+容量の予約や試験全体の最大使用量の保証ではありません。同時の Host 利用やメタデータが
+空きを消費する可能性があります。既定の 8 MiB にはこの追加容量条件を課しません。
 
 プールの値には `pool_scope=whole_shared_pool` と記録します。同じ管理プールには rootfs、
 Image、メタデータ、他の試験や Host の活動もあるため、差分を Workspace 操作だけの
@@ -216,6 +233,7 @@ git diff --exit-code
 go build -o /tmp/haco-snapshot-cli ./cmd/haco
 go test -c -o /tmp/haco-snapshot-storage.test ./internal/adapters/incus
 sudo env HACO_E2E_SNAPSHOT_AGGREGATE=1 \
+  HACO_E2E_WORKSPACE_STORAGE_BYTES=1073741824 \
   HACO_E2E_SNAPSHOT_CLI=/tmp/haco-snapshot-cli \
   HACO_E2E_INCUS_RESUME_POOL=<managed-pool> \
   HACO_E2E_INCUS_RESUME_IMAGE=<full-cached-image-fingerprint> \
@@ -223,11 +241,15 @@ sudo env HACO_E2E_SNAPSHOT_AGGREGATE=1 \
   -test.run='^TestRealIncusSnapshotAggregateE2E$' -test.v -test.timeout=55m
 ```
 
-既存の `incus-snapshots` ジョブがこの試験を必須として CLI を渡すため、新しいワークフローや
-計測用の有効化フラグは追加しません。リソース作成前に障害復旧用 catalog を表示し、
+既存の `incus-snapshots` ジョブがこの試験を必須として CLI を渡し、Workspace の 1 GiB
+オプションを明示します。coverage を含む他の呼出元は既定の 8 MiB を維持し、新しい
+ワークフローやジョブは追加しません。リソース作成前に障害復旧用 catalog を表示し、
 成功時は正確に所有するリソースだけを削除します。全記録とビルドしたコミットを保持してください。
 これは Workspace データの計測で、以下の rootfs/Image と保持する archive の計測とは別です。
-一般的な Base ビルドの効率、物理回収の完了、大規模負荷は未検証です。論理削除を正確に
+その archive 往復には今回の Workspace データが入らないため、このオプションから 1 GiB の
+archive 転送、圧縮率、重複排除による削減を証明できません。10 GiB・100 GiB の負荷は起動
+しません。実際の 1 GiB ネイティブ受入、一般的な Base ビルド効率、物理回収の完了には
+別途証拠が必要です。論理削除を正確に
 報告するために、容量が減るまで待つ必要はありません。
 
 ## rootfs の保存と通常 Image の再利用の計測
