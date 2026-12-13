@@ -40,7 +40,42 @@ The Physical Host never evaluates HCL or runs plugins.
 ## Dependencies and source files
 
 Normal Host setup installs the checksum-pinned amd64/arm64 Packer distribution.
-It uses the shared signed Incus LTS installer inside `haco-host`: 7.0.x,
+It also downloads the official [Incus plugin 1.0.5 release](https://github.com/bketelsen/packer-plugin-incus/releases/tag/v1.0.5)
+through the existing credential-free Host dependency path. Both the ZIP and its
+single exact regular executable have fixed SHA-256 pins; the ZIP is bounded to
+32 MiB and each architecture has a fixed executable size. The verified executable
+is stored in a root-owned `0700` seed directory, as a single-link `0500` file.
+Repeated setup verifies and reuses this same file. Foreign, writable, linked or
+corrupt existing state is refused without overwriting it.
+
+Each build verifies the fixed seed again through no-follow directory/file
+descriptors, then writes an exclusive `0700` copy in its private temporary
+directory. Before ordinary `init`, it runs Packer's
+[`plugins install --path`](https://github.com/hashicorp/packer/blob/v1.16.0/command/plugins_install.go)
+with that copy and the fixed source `github.com/bketelsen/incus`. This command
+executes the verified plugin's `describe` and creates the required checksum in
+that operation's private `PACKER_PLUGIN_PATH`; it does not perform remote lookup.
+The seed directory is never a writable plugin search path. Copies are not hard
+links, and build cleanup removes only the operation's private copy/install.
+
+Normal `fmt -> init -> validate` and the template's plugin requirements remain.
+Packer's [ordinary init](https://github.com/hashicorp/packer/blob/v1.16.0/command/init.go)
+uses a matching verified local installation without another GitHub version
+lookup. Other plugin sources or version constraints still use normal Packer
+resolution and can fail; installing 1.0.5 does not satisfy a 9999.0.0 requirement.
+No GitHub token, Host credential store, inherited proxy or other installed
+plugins are copied. The local install uses the existing 120-second management
+command bound and worker cancellation; ordinary Packer stage deadlines do not change.
+
+An older Host without the seed refuses the build at `init` with a fixed private
+execution diagnostic requiring normal `haco setup` before a new explicit build.
+Unsafe or corrupt seed state also refuses; it never falls back to downloading
+from the worker. Existing failed or uncertain initialization receipts retain
+their no-replay contract. This change removes the repeated known-plugin version
+lookup, not all dependency-network failures, and does not establish the cause of
+earlier unclassified initialization failures.
+
+Host setup uses the shared signed Incus LTS installer inside `haco-host`: 7.0.x,
 minimum 7.0.1, with ordinary patch updates and no automatic downgrade from newer
 series. Existing incompatible or foreign nested storage is refused without deletion.
 Python, package tooling and Incus are Host tooling, not build-target prerequisites.
@@ -87,6 +122,15 @@ The existing immutable revision and alias contract is unchanged. Old Environment
 keep their pinned revision; a successful rebuild selects a new revision only for
 future Environments. JSON definitions remain a separate build path.
 See [Base archive import](base-images-and-custom-environments.md#import-a-container-image-archive).
+
+The existing native Packer test checks the seed supplied by normal setup, builds
+and rebuilds through the ordinary CLI, and verifies the same seed identity/hash
+after each operation's plugin directory has been removed. Its unavailable-version
+negative case continues to require `init` failure and preservation of published
+Bases. Filesystem regressions separately reject missing, linked, foreign,
+oversized and corrupt inputs and prove that modifying one private copy changes
+neither the seed nor another build's copy. These checks do not claim native
+acceptance until the corresponding real-host run completes.
 
 ## Results and failure
 

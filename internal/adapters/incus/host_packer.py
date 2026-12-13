@@ -11,6 +11,18 @@ PACKER_DIGESTS = {
     "arm64": "cf18f03460d92265d49b56befff333e80641d845822799eab04357c39f75b5d7",
 }
 NESTED_OWNER = "haco-packer-v1"
+INCUS_PLUGIN_VERSION = "1.0.5"
+INCUS_PLUGIN_SEED = "/var/cache/hacocoon/host-tooling/packer-plugin-incus-v1.0.5"
+INCUS_PLUGIN_ARCHIVES = {
+    "amd64": "019965898e42a9d04ae08d0482e006f6c9e3094aabcc254a4dcad800bdc51396",
+    "arm64": "494fdc927bc5072ff6276f0d56643c4d89b24ef5562d112a720d350dd69e5c05",
+}
+# Verified from the same official v1.0.5 archives. Keep the worker pins aligned.
+INCUS_PLUGIN_BINARIES = {
+    "amd64": (23687168, "3c864ca1998153fde82b7949e362d2329989793f3c40e46d63c94ec8b7032c46"),
+    "arm64": (22872064, "8c998f849f915688174416c859c4eba933d9d0ab456bcaeb4fa281ba25f9c79e"),
+}
+INCUS_PLUGIN_LIMIT = 32 << 20
 
 
 def packer_binary():
@@ -41,6 +53,56 @@ def packer_binary():
         data = archive.read(entries[0])
     publish("/usr/local/bin/packer", data, 0o755)
     run(["/usr/local/bin/packer", "version"])
+
+
+def incus_plugin_seed():
+    """Publish immutable verified input, never a shared writable plugin path."""
+    arch = architecture()
+    name = "packer-plugin-incus_v" + INCUS_PLUGIN_VERSION + "_x5.0_linux_" + arch
+    directory(os.path.dirname(INCUS_PLUGIN_SEED))
+    try:
+        os.mkdir(INCUS_PLUGIN_SEED, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(INCUS_PLUGIN_SEED)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_gid != 0 or
+            stat.S_IMODE(info.st_mode) != 0o700):
+        raise ValueError("unsafe Incus plugin seed directory")
+    target = INCUS_PLUGIN_SEED + "/" + name
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        info = None
+    if info is not None and (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                             info.st_gid != 0 or info.st_nlink != 1 or
+                             stat.S_IMODE(info.st_mode) != 0o500):
+        raise ValueError("unsafe Incus plugin seed file")
+    cache = os.path.dirname(INCUS_PLUGIN_SEED) + "/" + name + ".zip"
+    try:
+        data = read_file(cache, INCUS_PLUGIN_LIMIT)
+    except FileNotFoundError:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        url = ("https://github.com/bketelsen/packer-plugin-incus/releases/download/v"
+               + INCUS_PLUGIN_VERSION + "/" + name + ".zip")
+        with opener.open(url, timeout=60) as response:
+            if not response.url.startswith("https://"):
+                raise ValueError("insecure Incus plugin redirect")
+            data = response.read(INCUS_PLUGIN_LIMIT + 1)
+        if len(data) > INCUS_PLUGIN_LIMIT or hashlib.sha256(data).hexdigest() != INCUS_PLUGIN_ARCHIVES[arch]:
+            raise ValueError("Incus plugin archive checksum differs")
+        publish(cache, data, 0o644)
+    if len(data) > INCUS_PLUGIN_LIMIT or hashlib.sha256(data).hexdigest() != INCUS_PLUGIN_ARCHIVES[arch]:
+        raise ValueError("Incus plugin cache checksum differs")
+    size, digest = INCUS_PLUGIN_BINARIES[arch]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if (len(entries) != 1 or entries[0].filename != name or
+                entries[0].file_size != size or entries[0].external_attr >> 16 != stat.S_IFREG | 0o755):
+            raise ValueError("invalid Incus plugin archive entry")
+        binary = archive.read(entries[0])
+    if len(binary) != size or hashlib.sha256(binary).hexdigest() != digest:
+        raise ValueError("Incus plugin binary checksum differs")
+    publish(target, binary, 0o500)
 
 
 def nested_query(path):
@@ -118,4 +180,5 @@ def nested_incus():
 
 def packer_setup():
     packer_binary()
+    incus_plugin_seed()
     nested_incus()

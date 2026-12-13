@@ -40,6 +40,38 @@ Physical HostはHCL評価やplugin実行を行いません。
 ## 依存ツールと入力ファイル
 
 標準Host setupがSHA-256固定のamd64/arm64 Packerを導入します。
+同じ認証情報を引き継がないHost依存ツールの取得経路で、公式の
+[Incus plugin 1.0.5](https://github.com/bketelsen/packer-plugin-incus/releases/tag/v1.0.5)
+も取得します。ZIPと、その中の決められた通常実行ファイル1個をそれぞれ固定SHA-256で
+検証します。ZIPは32 MiB以下、実行ファイルはCPU構成ごとの固定サイズです。
+検証済みファイルをroot所有の `0700` seedディレクトリ内へ、単一linkの `0500`
+ファイルとして保存します。再setupでは同じファイルを検証して再利用します。
+所有者不一致、書込み権限の異常、link、破損があれば既存状態を上書きせず拒否します。
+
+各buildは祖先とファイルをlink追跡しないdescriptorで開き、seedを再検証してから
+そのoperation専用の一時領域へ `0700` のファイルを排他的に作成してコピーします。
+通常の `init` の直前に、そのコピーと固定source `github.com/bketelsen/incus` を指定して
+Packerの [`plugins install --path`](https://github.com/hashicorp/packer/blob/v1.16.0/command/plugins_install.go)
+を実行します。このコマンドは検証済みpluginの `describe` を実行し、そのoperation専用の
+`PACKER_PLUGIN_PATH` 内へ必要なchecksumを作ります。外部への版検索は行いません。
+seedディレクトリを共有の書込み可能なplugin検索pathにはしません。hardlinkは使わず、
+build清掃はそのoperation専用のコピーと導入先だけを削除します。
+
+通常の `fmt -> init -> validate` とtemplateのplugin要件は維持します。
+Packerの[通常init](https://github.com/hashicorp/packer/blob/v1.16.0/command/init.go)は
+要件を満たす検証済みローカルpluginがあればGitHubでの版検索を省きます。
+他のplugin sourceや版制約は通常のPacker解決を続け、失敗する場合もあります。
+1.0.5の導入は9999.0.0の要求を満たしません。GitHub token、Hostの認証情報、
+引き継いだproxy設定、他の導入済みpluginはコピーしません。ローカル導入には既存の
+管理コマンド120秒上限とworker取消を使い、通常Packer stageの期限は変更しません。
+
+seedを持たない旧Hostでは `init` で拒否し、次の明示的な新buildの前に通常の
+`haco setup` が必要だという固定文言を非公開execution診断へ残します。
+不正・破損seedも拒否し、worker側の外部downloadへ切り替えません。
+失敗・不確定な初期化receiptを再実行しない既存契約は維持します。
+この変更が除くのは既知pluginの繰り返しの版検索です。依存取得に関する全通信障害を
+解消するものではなく、過去の分類できなかった初期化失敗の原因も確定しません。
+
 IncusはPhysical Hostと共通の署名検証付きLTS installerをHost内で実行します。
 対象は7.0.x、最低7.0.1で、通常のpatch更新を追い、新しい系列から自動降格しません。
 所有者不明・非互換のnested storageは削除せず拒否します。
@@ -81,6 +113,13 @@ import用の通常一時EnvはPacker実行場所ではありません。
 immutable revisionとaliasの契約を維持します。再buildしても既存Envは元revisionを保持し、
 新規Envだけが新revisionを選びます。JSON定義は別経路のままです。
 [Base import](base-images-and-custom-environments.md#import-a-container-image-archive)を参照してください。
+
+既存native Packer試験は通常setupが用意したseedを確認してから、通常CLIでbuildと
+再buildを行います。それぞれのoperationのpluginディレクトリが削除された後にも、
+同じseedのidentityとhashを照合します。存在しない版を要求する既存の反例では、引き続き
+`init` での失敗と公開済みBaseの保持が必要です。filesystem回帰では別に、欠落、link、
+所有者不一致、過大、破損を拒否し、1つの専用コピーを変更してもseedと他buildのコピーが
+変わらないことを確認します。対応する実機runが完了するまではnative受入済みとはしません。
 
 ## 失敗と復旧
 
