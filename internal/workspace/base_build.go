@@ -5,6 +5,28 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/core"
 )
 
+// Build and archive import can select different runtime providers. Preserve that
+// distinction before allocating a builder or capturing an archive stream.
+func (s *Service) ValidateBaseBuildName(ctx context.Context, name core.BaseName) error {
+	validator, ok := s.runtime.(interface {
+		ValidateBaseBuildName(context.Context, core.BaseName) error
+	})
+	if !ok {
+		return core.ErrUnsupported
+	}
+	return validator.ValidateBaseBuildName(ctx, name)
+}
+
+func (s *Service) ValidateBaseImportName(ctx context.Context, name core.BaseName) error {
+	validator, ok := s.runtime.(interface {
+		ValidateBaseImportName(context.Context, core.BaseName) error
+	})
+	if !ok {
+		return core.ErrUnsupported
+	}
+	return validator.ValidateBaseImportName(ctx, name)
+}
+
 // PublishTemporaryBase keeps inverse lifecycle operations excluded throughout
 // publication. It cannot publish an ordinary user's Workspace or a recycled name.
 func (s *Service) PublishTemporaryBase(ctx context.Context, name string, work core.Workspace, base core.BaseName) (core.BaseInfo, error) {

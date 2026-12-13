@@ -18,6 +18,11 @@ haco open --new my-tools --name dev --client none
 haco exec dev my-tool
 ```
 
+`--name`は新規公開するIncus Imageの名前です。半角の英小文字・数字・ドット・ハイフンを
+50文字まで使え、先頭と末尾は英小文字または数字にします。worker起動前に検証します。
+既存の保存名の参照や所有資源の削除は維持します。
+詳細は[公開名の制約](base-images-and-custom-environments.md#publication-names)を参照してください。
+
 ツールは `hello-from-packer` を返します。オプションはディレクトリの前に置きます。
 [サンプル](../../examples/packer/base.pkr.hcl)は標準HCL2、実
 [Incus plugin v1.0.5](https://github.com/bketelsen/packer-plugin-incus/tree/v1.0.5)、

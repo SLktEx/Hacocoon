@@ -34,9 +34,10 @@ ssh haco-dev my-tool
 ```
 
 `from` may be omitted for the normal default Base. The definition is a strict
-JSON object with `name`, optional `from`, optional `builder_name`, and `run`. Base names are lowercase letters,
-digits, dots and hyphens, start with a letter/digit and contain at most 63
-characters. Script text is bounded to 64 KiB. Shell steps execute as guest root
+JSON object with `name`, optional `from`, optional `builder_name`, and `run`. New
+Incus Image names use lowercase letters, digits, dots and hyphens, start and end
+with a letter/digit and contain at most 50 characters. Script text is bounded to
+64 KiB. Shell steps execute as guest root
 inside an ordinary isolated Environment, never as Host commands. Network access
 uses the ordinary permission path; package downloads are not implicitly allowed.
 No private Workspace, OCI Store or Host credentials are supplied to the builder.
@@ -53,6 +54,25 @@ copied into controller logs or error messages.
 A failure is nonzero. The destination name must differ from an explicitly selected parent. Concurrent
 builds, caching, import and history UI are not
 promised by this first build path.
+
+## Publication names
+
+The Incus adapter adds `hacocoon-base-` to each logical publication name.
+[Incus's alias validator](https://github.com/lxc/incus/blob/v7.0.2/shared/validate/validate.go)
+allows at most 64 bytes and requires an alphanumeric final character; the
+14-byte prefix leaves 50 ASCII characters for a new logical name. These bounds
+apply to definition/Packer builds, imports, tags, commits and Snapshot Images.
+Snapshot names also keep their existing, shorter 41-character restriction.
+
+Definition builds validate with their creation provider before allocating a
+builder. Incus archive imports validate with the fixed Incus provider before
+capturing the stream; another default provider cannot bypass that check. The
+Incus Packer adapter validates before launching its worker. Native publication
+entry points enforce the same creation constraint.
+
+Stored logical-name parsing remains unchanged. Inspection and owned cleanup of
+existing 51–63-character names or names ending in punctuation remain available.
+No alias is renamed or remapped, and retained operations are not replayed.
 
 ## Incus owns images
 

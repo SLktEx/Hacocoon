@@ -15,6 +15,7 @@ import (
 )
 
 type archiveEnvironments interface {
+	ValidateBaseImportName(context.Context, core.BaseName) error
 	CreateFromArchive(context.Context, core.EnvironmentSpec, io.ReadSeeker, string, int64) (core.Environment, error)
 }
 
@@ -30,6 +31,9 @@ func (s *Service) Import(ctx context.Context, req ImportRequest, source io.Reade
 	creator, ok := s.Environments.(archiveEnvironments)
 	if !ok {
 		return result, core.ErrUnsupported
+	}
+	if err = creator.ValidateBaseImportName(ctx, req.Name); err != nil {
+		return result, err
 	}
 	input, n, err := staging.Capture(ctx, root, req.ArchiveLimit(), func(dst io.Writer) error {
 		_, err := io.Copy(dst, io.LimitReader(&importReader{ctx, source}, req.ArchiveLimit()+1))

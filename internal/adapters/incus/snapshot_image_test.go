@@ -47,7 +47,11 @@ func TestSnapshotPublishesOrdinaryImageWithAtomicOwnership(t *testing.T) {
 func TestSnapshotImageCleanupUsesOwnershipInventoryWithoutAlias(t *testing.T) {
 	for _, foreign := range []bool{false, true} {
 		root, _ := rootfsFixture()
-		plan := snapshotImagePlan{Name: "saved", Owner: strings.Repeat("f", 32), Rootfs: root}
+		// Saved ownership remains readable even when its name cannot be newly published.
+		plan := snapshotImagePlan{Name: strings.Repeat("a", 51), Owner: strings.Repeat("f", 32), Rootfs: root}
+		if err := plan.validate(); err != nil {
+			t.Fatal("publication restrictions invalidated a saved plan", err)
+		}
 		exists := true
 		deletes := 0
 		runtime := New(&fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
