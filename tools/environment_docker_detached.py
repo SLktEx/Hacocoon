@@ -21,14 +21,61 @@ LABEL = "org.hacocoon.detached-fixture"
 ROLE_LABEL = LABEL + ".role"
 ID = re.compile(r"[0-9a-f]{64}")
 
+CORE_SOURCE = "/workspace/nonroot/self-build/source"
+CORE_SDK = "/workspace/nonroot/self-build/sdk/go"
+CORE_ENV = (
+    "PATH=/usr/bin:/bin", "HOME=/work/output/home", "GOCACHE=/work/output/cache",
+    "GOTMPDIR=/work/output/tmp", "TMPDIR=/work/output/tmp", "GOPATH=/work/output/gopath",
+    "GOROOT=/go", "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off", "GOPROXY=off",
+    "GOSUMDB=off", "CGO_ENABLED=0", "GOMAXPROCS=2", "LC_ALL=C",
+)
+
+# This fixed experiment mode reuses the already verified public project/SDK.
+# No sleep supplies its duration: successful real core tests run until uptime
+# has advanced by at least 300 seconds after the release handshake.
+CORE_WORKLOAD = r'''
+case "${1:-0}" in
+    0) ;;
+    300)
+        umask 077
+        # Bound individual files without preventing ordinary Go cache archives.
+        # The recovered JSON receipt is independently limited to one MiB.
+        ulimit -f 262144
+        /go/bin/go telemetry off
+        read_clock() {
+            IFS=' ' read -r uptime ignored < /proc/uptime
+            whole=${uptime%.*}
+            fraction=${uptime#*.}
+            case "$whole" in ''|*[!0-9]*) exit 91;; esac
+            case "$fraction" in [0-9][0-9]) ;; *) exit 91;; esac
+            clock=$((whole * 100 + 1$fraction - 100))
+        }
+        read_clock
+        beginning=$clock
+        rounds=0
+        while :; do
+            /go/bin/go test -mod=vendor -buildvcs=false -count=1 -timeout=30s -json ./internal/core \
+                > /work/output/core-tests.jsonl 2> /work/output/core-tests.stderr
+            rounds=$((rounds + 1))
+            read_clock
+            test "$clock" -ge "$beginning"
+            elapsed=$((clock - beginning))
+            if test "$elapsed" -ge 30000; then break; fi
+        done
+        printf '%s %s\n' "$elapsed" "$rounds" > /work/output/core-duration
+        ;;
+    *) exit 91 ;;
+esac
+'''
+
 WORKLOAD = r'''
 set -efu
 uid=
 while IFS=: read -r key value; do
     if test "$key" = Uid; then
-        set -- $value
-        test "$1" = 1000 && test "$2" = 1000
-        uid=$2
+        # Keep the caller's fixed workload mode outside the UID parse scope.
+        (set -- $value; test "$1" = 1000 && test "$2" = 1000)
+        uid=1000
         break
     fi
 done < /proc/self/status
@@ -41,6 +88,7 @@ printf 'ready\n' > /work/output/ready
 printf 'DETACHED-READY\n'
 IFS= read -r release < /work/release
 test "$release" = release
+''' + CORE_WORKLOAD + r'''
 printf 'uid=1000\ncompleted\n' > /work/output/artifact
 printf 'DETACHED-DONE\n'
 printf 'DETACHED-STDERR\n' >&2
@@ -104,6 +152,41 @@ with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb')
 sys.stdout.write(value.decode('ascii'))
 '''
 
+CORE_RECEIPT = r'''
+import hashlib, json, os, re, stat, sys
+directory = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    owner = os.fstat(directory)
+    if owner.st_uid != 1000 or owner.st_gid != 1000:
+        raise SystemExit(1)
+    values = {}
+    for name, limit in (('core-duration', 128), ('core-tests.jsonl', 1024**2), ('core-tests.stderr', 4096)):
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(descriptor, 'rb') as source:
+            before = os.fstat(source.fileno())
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                    or before.st_uid != 1000 or before.st_gid != 1000 or before.st_size > limit):
+                raise SystemExit(1)
+            value = source.read(limit + 1)
+            after = os.fstat(source.fileno())
+            if (len(value) != before.st_size or before.st_size != after.st_size
+                    or before.st_mtime_ns != after.st_mtime_ns or before.st_ctime_ns != after.st_ctime_ns):
+                raise SystemExit(1)
+            values[name] = value
+    match = re.fullmatch(rb'([0-9]{5}) ([1-9][0-9]{0,5})\n', values['core-duration'])
+    if not match or not 30000 <= int(match[1]) <= 42000 or values['core-tests.stderr']:
+        raise SystemExit(1)
+    rows = [json.loads(line) for line in values['core-tests.jsonl'].splitlines()]
+    passed = sum(row.get('Action') == 'pass' and bool(row.get('Test')) for row in rows)
+    if (not passed or not any(row.get('Action') == 'pass' and not row.get('Test') for row in rows)
+            or any(row.get('Action') in ('fail', 'skip') for row in rows)):
+        raise SystemExit(1)
+    print(json.dumps({'elapsed_cs': int(match[1]), 'rounds': int(match[2]), 'core_passed': passed,
+                      'core_sha256': hashlib.sha256(values['core-tests.jsonl']).hexdigest()}, sort_keys=True))
+finally:
+    os.close(directory)
+'''
+
 
 def unique_object(pairs):
     result = {}
@@ -123,6 +206,7 @@ class OwnedContainer:
     image: str
     path: str
     started: str = ""
+    core_seconds: int = 0
 
 
 def inspect_owned(raw, owned, running):
@@ -133,7 +217,9 @@ def inspect_owned(raw, owned, running):
                 or not re.fullmatch(r'[0-9a-f]{32}', owned.owner)
                 or owned.name != 'haco-detached-' + owned.owner + '-' + owned.role
                 or owned.path != '/workspace/detached-' + owned.owner + '/' + owned.role
-                or not re.fullmatch(r'sha256:[0-9a-f]{64}', owned.image)):
+                or not re.fullmatch(r'sha256:[0-9a-f]{64}', owned.image)
+                or type(owned.core_seconds) is not int or owned.core_seconds not in (0, 300)
+                or (owned.core_seconds and owned.role != 'complete')):
             raise ValueError()
         rows = json.loads(raw, object_pairs_hook=unique_object)
         if not isinstance(rows, list) or len(rows) != 1:
@@ -156,10 +242,20 @@ def inspect_owned(raw, owned, running):
                 or state['Status'] != ('running' if running else 'exited')):
             raise ValueError()
         mounts = row['Mounts']
-        if len(mounts) != 1 or any(mounts[0].get(k) != v for k, v in {
-                'Type': 'bind', 'Source': owned.path, 'Destination': '/work',
-        }.items()) or mounts[0].get('RW') is not True:
+        wanted_mounts = [('/work', owned.path, True)]
+        if owned.core_seconds:
+            wanted_mounts += [('/src', CORE_SOURCE, False), ('/go', CORE_SDK, False)]
+            if (config.get('WorkingDir') != '/src' or sorted(config.get('Env', [])) != sorted(CORE_ENV)
+                    or type(host.get('Memory')) is not int or host['Memory'] != 2 * 1024**3
+                    or type(host.get('PidsLimit')) is not int or host['PidsLimit'] != 256):
+                raise ValueError()
+        if len(mounts) != len(wanted_mounts):
             raise ValueError()
+        for destination, source, writable in wanted_mounts:
+            matching = [m for m in mounts if m.get('Destination') == destination]
+            if (len(matching) != 1 or matching[0].get('Type') != 'bind'
+                    or matching[0].get('Source') != source or matching[0].get('RW') is not writable):
+                raise ValueError()
         started, code = state['StartedAt'], state['ExitCode']
         if (not isinstance(started, str) or not re.fullmatch(r'20[0-9]{2}-[0-9T:.-]+Z', started)
                 or (owned.started and started != owned.started)
@@ -171,16 +267,20 @@ def inspect_owned(raw, owned, running):
 
 
 class DetachedFixture:
-    def __init__(self, product, environment, project, runtime_ref, image):
+    def __init__(self, product, environment, project, runtime_ref, image, core_seconds=0):
         if (not os.path.isabs(product) or environment != 'packer-docker-verify'
                 or not re.fullmatch(r'haco-packer-e2e-[0-9a-f]{16}', project)
                 or runtime_ref != 'haco-' + environment
-                or not re.fullmatch(r'sha256:[0-9a-f]{64}', image)):
+                or not re.fullmatch(r'sha256:[0-9a-f]{64}', image)
+                or type(core_seconds) is not int or core_seconds not in (0, 300)):
             raise ValueError("invalid private Docker fixture input")
         self.product, self.environment, self.project, self.runtime_ref = product, environment, project, runtime_ref
         self.image, self.owner = image, secrets.token_hex(16)
         self.root = '/workspace/detached-' + self.owner
-        self.deadline = time.monotonic() + 120
+        self.core_seconds = core_seconds
+        self.deadline = time.monotonic() + 120 + core_seconds
+        self.callers_exited = {}
+        self.core_receipt = {}
         self.phase = 'prepare'
 
     def invoke(self, *args, limit=65536, timeout=30):
@@ -209,19 +309,31 @@ class DetachedFixture:
         # UID1000 output directory. Only this role's area is bound into Docker.
         self.script('test ! -e "$1"; install -d -m 0755 "$1"; install -d -m 0700 -o 1000 -g 1000 "$1/output"; mkfifo -m 0640 "$1/release"; chown 0:1000 "$1/release"', path)
         receipt = self.root + '/receipts/' + role + '.cid'
+        seconds = self.core_seconds if role == 'complete' else 0
+        extra = []
+        if seconds:
+            self.script('test -d "$1"; test ! -L "$1"; test -d "$2"; test ! -L "$2"; test -x "$2/bin/go"; install -d -m 0700 -o 1000 -g 1000 "$3/output/home" "$3/output/cache" "$3/output/tmp"', CORE_SOURCE, CORE_SDK, path)
+            extra = ['--workdir', '/src', '--mount', 'type=bind,src=' + CORE_SOURCE + ',dst=/src,readonly',
+                     '--mount', 'type=bind,src=' + CORE_SDK + ',dst=/go,readonly']
+            for value in CORE_ENV:
+                extra += ['--env', value]
         identity = self.docker('run', '--detach', '--pull', 'never', '--restart', 'no',
                                '--name', name, '--label', LABEL + '=' + self.owner,
                                '--label', ROLE_LABEL + '=' + role, '--cidfile', receipt,
                                '--network', 'none', '--read-only', '--cap-drop', 'ALL',
                                '--security-opt', 'no-new-privileges', '--user', '1000:1000',
-                               '--memory', '64m', '--pids-limit', '16', '--cpus', '1',
+                               '--memory', '2g' if seconds else '64m',
+                               '--pids-limit', '256' if seconds else '16', '--cpus', '2' if seconds else '1',
                                '--mount', 'type=bind,src=' + path + ',dst=/work',
-                               self.image, '/bin/sh', '-ec', WORKLOAD, limit=128).strip()
+                               *extra, self.image, '/bin/sh', '-ec', WORKLOAD,
+                               'haco-detached-workload', str(seconds), limit=128).strip()
+        caller_exited = time.monotonic()
         if not ID.fullmatch(identity):
             raise RuntimeError("detached launch identity unavailable; retained for diagnosis")
-        owned = OwnedContainer(identity, name, role, self.owner, self.image, path)
+        owned = OwnedContainer(identity, name, role, self.owner, self.image, path, core_seconds=seconds)
         started, _ = self.inspect(owned, True)
-        owned = OwnedContainer(identity, name, role, self.owner, self.image, path, started)
+        owned = OwnedContainer(identity, name, role, self.owner, self.image, path, started, seconds)
+        self.callers_exited[identity] = caller_exited
         # CID file is written before later validation, including a lost reply.
         self.read_file(receipt, 0, identity)
         ready_deadline = min(self.deadline, time.monotonic() + 15)
@@ -272,6 +384,8 @@ class DetachedFixture:
     def complete(self, owned):
         self.inspect(owned, True)
         self.script('printf "release\\n" > "$1/release"', owned.path)
+        if owned.core_seconds:
+            self.await_core_completion(owned)
         if self.docker('wait', owned.identity, limit=16) != '17\n':
             raise RuntimeError("detached workload exit code changed")
         if self.inspect(owned, False)[1] != 17:
@@ -282,6 +396,32 @@ class DetachedFixture:
             raise RuntimeError("detached stdout changed")
         self.read_file(error_file, 0, 'DETACHED-STDERR\n')
         self.read_file(owned.path + '/output/artifact', 1000, 'uid=1000\ncompleted\n')
+
+    def await_core_completion(self, owned):
+        # Every probe is a separate ordinary CLI call; none waits for five
+        # minutes or replaces the exact container with a newly discovered one.
+        while True:
+            raw = self.docker('container', 'inspect', owned.identity)
+            rows = json.loads(raw, object_pairs_hook=unique_object)
+            running = rows[0]['State']['Running']
+            if type(running) is not bool:
+                raise RuntimeError('detached core state unavailable')
+            inspect_owned(raw, owned, running)
+            if not running:
+                break
+            time.sleep(min(1, remaining(self.deadline)))
+        after_caller_ms = int((time.monotonic() - self.callers_exited[owned.identity]) * 1000)
+        if after_caller_ms < 300000:
+            raise RuntimeError('detached core work ended before the caller-lifetime interval')
+        raw = self.invoke('python3', '-I', '-c', CORE_RECEIPT, owned.path + '/output', limit=512)
+        observed = json.loads(raw, object_pairs_hook=unique_object)
+        if (set(observed) != {'elapsed_cs', 'rounds', 'core_passed', 'core_sha256'}
+                or any(type(observed[k]) is not int for k in ('elapsed_cs', 'rounds', 'core_passed'))
+                or not 30000 <= observed['elapsed_cs'] <= 42000
+                or not 1 <= observed['rounds'] <= 999999 or not 1 <= observed['core_passed'] <= 999999
+                or not isinstance(observed['core_sha256'], str) or not ID.fullmatch(observed['core_sha256'])):
+            raise RuntimeError('detached core receipt unavailable')
+        self.core_receipt = dict(observed, after_caller_ms=after_caller_ms)
 
     def stop(self, owned):
         self.inspect(owned, True)
@@ -325,18 +465,22 @@ class DetachedFixture:
         # Failed or unknown state intentionally stays in the parent's owned Env;
         # no name-based fallback, prune, retry, forced rm or service restart.
         self.phase = 'complete'
-        return {'state': 'succeeded', 'phase': self.phase,
+        result = {'state': 'succeeded', 'phase': self.phase,
                 'completed_exit_code': 17, 'waiter_cancel_exit_code': 130,
                 'stopped_exit_code': stopped_code, 'artifacts_recovered': 2,
                 'containers_removed': 3, 'workload_uid': 1000, 'ai_inferences': 0}
+        if self.core_seconds:
+            result['core_work'] = self.core_receipt
+        return result
 
 
 def main(args):
     fixture = None
     try:
-        if len(args) != 5 or os.geteuid() != 0:
+        if (len(args) not in (5, 6) or (len(args) == 6 and args[5] != 'core-300')
+                or os.geteuid() != 0):
             raise ValueError("private Packer fixture arguments and runner ownership required")
-        fixture = DetachedFixture(*args)
+        fixture = DetachedFixture(*args[:5], core_seconds=300 if len(args) == 6 else 0)
         print(json.dumps(fixture.verify(), sort_keys=True))
         return 0
     except (Exception, KeyboardInterrupt):
