@@ -37,6 +37,30 @@ func TestSetupDownloadsBeforeSettingInitialDefault(t *testing.T) {
 	}
 }
 
+func TestSetupPreservesDefaultSelectedWhileInitialImageBuilds(t *testing.T) {
+	ctx := context.Background()
+	store := state.NewEnvironmentJSONStore(filepath.Join(t.TempDir(), "environments.json"))
+	builds := 0
+	a := &App{Creation: &creation.Service{Catalog: store}, InitialImage: func(ctx context.Context) (core.BaseName, error) {
+		builds++
+		// A normal explicit preference change completes while the longer build
+		// is in progress, after setup's initial catalog read.
+		if err := store.SetDefaultImage(ctx, "operator-selected", false); err != nil {
+			t.Fatal(err)
+		}
+		return "initial-image", nil
+	}}
+	if err := a.initializeDefaultImage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.DefaultImage(ctx); err != nil || got != "operator-selected" || builds != 1 {
+		t.Fatal("initial publication overwrote concurrent operator choice", got, err, builds)
+	}
+	if err := a.initializeDefaultImage(ctx); err != nil || builds != 1 {
+		t.Fatal("existing preference caused another build", err, builds)
+	}
+}
+
 type defaultImageProgressCatalog struct {
 	creation.Catalog
 	read  func(context.Context) (core.BaseName, error)

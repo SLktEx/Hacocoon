@@ -42,6 +42,7 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 	defer cancel()
+	projectInputs := stageSelfBuildInputs(t, ctx, os.Getenv("HACO_E2E_SELF_BUILD_ASSETS"))
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -238,7 +239,7 @@ print("clean")`)
 	}
 	must(envs.DeleteTemporary(ctx, env.Name, work))
 	must(envs.DeleteTemporary(ctx, next.Name, nextWork))
-	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory)
+	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, projectInputs)
 	images, err := manager.List(ctx)
 	must(err)
 	for _, image := range images {

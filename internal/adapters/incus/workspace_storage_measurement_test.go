@@ -60,8 +60,10 @@ func workspaceMeasurementFileBytes(value string) (int64, error) {
 		return storageMeasurementFileBytes, nil
 	case "1073741824":
 		return 1 << 30, nil
+	case "10737418240":
+		return 10 << 30, nil
 	default:
-		return 0, fmt.Errorf("HACO_E2E_WORKSPACE_STORAGE_BYTES must be 8388608 or 1073741824")
+		return 0, fmt.Errorf("HACO_E2E_WORKSPACE_STORAGE_BYTES must be 8388608, 1073741824 or 10737418240")
 	}
 }
 
@@ -81,19 +83,30 @@ func workspaceMeasurementAvailable(fs unix.Statfs_t) (uint64, error) {
 	return fs.Bavail * uint64(fs.Frsize), nil
 }
 
+func workspaceMeasurementRequiredBytes(fileBytes int64) (uint64, error) {
+	switch fileBytes {
+	case storageMeasurementFileBytes:
+		return 0, nil
+	case 1 << 30, 10 << 30:
+		// Budget four full payload references (saved/restored/copy plus delta)
+		// without assuming CoW, plus the fixture's 4 GiB archive allowance as slack.
+		// This is an incremental, point-in-time admission, not a space reservation.
+		return 4*uint64(fileBytes) + (4 << 30), nil
+	default:
+		return 0, fmt.Errorf("unsupported Workspace measurement size")
+	}
+}
+
 func (m workspaceStorageObserver) admitPayloadWrite(name string) {
 	m.t.Helper()
-	if m.payloadBytes() == storageMeasurementFileBytes {
+	required, err := workspaceMeasurementRequiredBytes(m.payloadBytes())
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	if required == 0 {
 		return
 	}
-	if m.payloadBytes() != 1<<30 {
-		m.t.Fatal("unsupported Workspace measurement size")
-	}
 	pool := storageMeasurementPool(m.t, m.ctx, m.runtime, m.pool, m.command)
-	// Budget four full payload references (saved/restored/copy plus delta)
-	// without assuming CoW, plus the fixture's 4 GiB archive allowance as slack.
-	// This is an incremental, point-in-time admission, not a space reservation.
-	required := 4*uint64(m.payloadBytes()) + 4<<30
 	for _, target := range []struct {
 		scope string
 		path  string
@@ -111,7 +124,7 @@ func (m workspaceStorageObserver) admitPayloadWrite(name string) {
 		}
 		m.t.Logf("storage_measurement fixture=managed-workspace-lifecycle phase=before_%s_write capacity_scope=%s available_bytes=%d required_bytes=%d", name, target.scope, available, required)
 		if available < required {
-			m.t.Fatalf("insufficient %s free space for 1 GiB Workspace measurement; fixture retained", target.scope)
+			m.t.Fatalf("insufficient %s free space for %d-byte Workspace measurement; fixture retained", target.scope, m.payloadBytes())
 		}
 	}
 	pool.finish("before_"+name+"_write", "managed-workspace-lifecycle")

@@ -6,6 +6,89 @@ Status: recorded acceptance evidence. Except for explicitly marked local candida
 
 Read each pass, failure and skip within its fixture and candidate. A narrower or later pass does not establish the cause of a different failure. Maintain evidence that changes support decisions and unresolved limits here, rather than appending daily run logs.
 
+<a id="initial-image-setup-failure"></a>
+## Initial Image setup integration failure
+
+The first fresh-default SSH candidate,
+`ff256a6120cde8b1162b924f0677d405bf69150b`
+([#783](https://github.com/SLktEx/Hacocoon/pull/783), checked merge
+`d3a79ebad5abca38611fd01c3fc3fdbb3feadfb5` on main
+`d79f7219347299da45f9759d69c5b7457bc57464`), **failed ordinary setup**.
+The [Ubuntu installer](https://github.com/SLktEx/Hacocoon/actions/runs/49051986779/job/150882971026),
+[Incus Core journey](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971102)
+and [Host coverage journey](https://github.com/SLktEx/Hacocoon/actions/runs/49051986857/job/150882970982)
+reached `default_image_build` and returned `recovery_required`.
+Their available logs did not identify the inner Packer/publication failure.
+
+The [Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49051986748)
+completed with three native/component/package successes, eight installed-product
+failures at the same setup stage, and a failed evidence aggregate. The v0.62.0
+prerequisite installation passed before the candidate's in-place upgrade failed;
+retained-data acceptance after that upgrade was not reached. No fresh-default SSH
+marker, preview execution or confirmed initial-Image owned cleanup was observed.
+The bounded stage times do not establish a 15-minute setup timeout.
+
+In contrast, the same candidate's
+[required Packer test](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971040)
+passed in 380.78 seconds, including the shipped OpenSSH/nerdctl/Docker recipe,
+ordinary CLI build/import, non-root offline Docker and retained-data continuation.
+The Go test workflow's eleven jobs passed, while lint reported two staticcheck
+suggestions. Recipe acceptance and component success therefore do not establish
+normal setup integration. These failed workflows were not blindly rerun, and
+this candidate was not merged. A subsequent diagnostic candidate retains only
+validated phases, reasons, exit codes, byte counts and truncation flags; private
+subprocess text remains excluded. Fresh default-deny SSH remains unproven until
+the ordinary packaged path actually passes.
+
+<a id="integrated-practical-acceptance"></a>
+## Integrated Docker, sustained execution and Windows acceptance
+
+Two reviewed changes reached main on 2026-12-13. Each exact source below passed
+all 43 check runs on its first attempt; this does not relabel earlier candidates.
+
+[#782](https://github.com/SLktEx/Hacocoon/pull/782), source
+`8b4a0b7c732867a648e5821e9a7891b8744e3f97`, checked merge
+`32d5af609b9e07409b9e66275465074c6beb360a`, was integrated as
+`a827116446a0f1a6ebdcddf0bb26a54df75b299b`. Its
+[native Packer job](https://github.com/SLktEx/Hacocoon/actions/runs/49046852340/job/150866243063)
+built and imported the shipped OpenSSH/nerdctl/Docker 29.10.2 recipe and passed
+`TestRealIncusPackerBaseBuildE2E` in 382.25 seconds. One ordinary Environment ran
+two offline UID 1000 container workloads. Docker startup/info, explicit stop,
+Environment stop/start with Docker previously active, no Docker autostart after
+resume, retained image and Workspace data, explicit continuation and exact-owned
+cleanup passed. This is actual Docker inside Hacocoon, not Host Docker or Codex
+inference. Snapshot/copied Docker runtime compatibility remains a separate gap.
+
+[#781](https://github.com/SLktEx/Hacocoon/pull/781), source
+`daa1434860d278e8e7c861e03f0ab2ff00352f4a`, checked merge
+`6fae4207bccbe16af6016a75afdee4ab91539f41` on that main, was integrated as
+`d79f7219347299da45f9759d69c5b7457bc57464`. Its
+[storage/CLI job](https://github.com/SLktEx/Hacocoon/actions/runs/49049210280/job/150874025993)
+passed a 900-second quiet interval, exact output and exit 7. The complete
+`haco exec` call took **900.098 seconds** on the monotonic clock. Binary streams,
+PTY editing/resizing/restoration, exact cancellation, retained Environment,
+stopped refusal, pool trim and owned cleanup also passed. The existing
+25-minute job budget and cancellation contract were retained; this is not a
+detached execution or reconnectable job service.
+
+The same source's [Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49049210316)
+passed all 12 jobs, including real SSH/VS Code editing and terminal use, preview,
+transfer, egress, WSL restart, v0.62.0 in-place upgrade and retained-data recovery.
+The bounded preview diagnostic observed Edge version `[158,0,4370,61]`, exit 0,
+marker present and 4,106 ms. Windows compaction reclaimed **2,805,989,376 bytes**
+from 8,434,745,344 to 5,628,755,968 allocated bytes, with resume and retained
+Workspace/OCI/Snapshot checks passing. This is not a compression or deduplication
+measurement. SSH used the guest root account, while the separate Docker workload
+used UID 1000; these are not a combined human/AI ownership-handover test.
+
+The earlier Edge timeout and unfinished Windows installation remain unexplained.
+That first installation job was cancelled by supersession after 55 minutes;
+the install step had no terminal result and its log was still unavailable after
+cancellation. A later pass does not establish its cause. These hosted results do
+not establish the user PC, a physical Windows reboot, fresh default-deny initial
+SSH, authenticated Codex, 30/60-minute execution, 4/10/20 concurrent Environments,
+large-data performance or release publication.
+
 <a id="persistent-exec-duration"></a>
 ## Five-minute persistent execution
 

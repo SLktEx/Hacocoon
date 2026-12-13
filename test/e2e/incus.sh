@@ -6,7 +6,7 @@ if [[ "${HACO_E2E_INCUS:-}" != "1" ]]; then
   exit 0
 fi
 
-for command in go incus mktemp grep sha256sum; do
+for command in go incus mktemp grep sha256sum python3; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "missing required command: $command" >&2
     exit 1
@@ -60,6 +60,20 @@ cleanup() {
   rm -rf "$root"
 }
 trap cleanup EXIT
+
+run_host_setup() {
+  local setup_exit diagnostics="$PWD/tools/ci_diagnostics.py"
+  if "$haco" setup; then
+    return 0
+  else
+    setup_exit=$?
+  fi
+  # Keep the original failure, and observe only fixed receipt fields before
+  # cleanup removes this journey's private state. Never print private output.
+  (cd "$root" && python3 "$diagnostics" --initial-image-result incus-fixture --packer-result) || \
+    printf '%s\n' '{"operation":"initial_image_receipt","state":"unavailable"}' >&2
+  return "$setup_exit"
+}
 
 mkdir -p "$workspace"
 printf 'from-host\n' > "$workspace/host.txt"
@@ -117,7 +131,7 @@ done
   exit 1
 }
 
-"$haco" setup
+run_host_setup
 trusted_host_created=1
 [[ "$(incus config device get "$trusted_host_ref" eth0 network --project hacocoon)" == "haco-host0" ]] || {
   echo "trusted host did not receive its explicit dedicated bridge" >&2
@@ -232,13 +246,13 @@ incus exec "$trusted_host_ref" --project hacocoon -- test ! -e /var/lib/hacocoon
 
 # Re-entry must be idempotent and a stopped trusted host must be restarted with
 # both required clients and controller-client mode still converged.
-"$haco" setup
+run_host_setup
 incus stop "$trusted_host_ref" --project hacocoon
 [[ "$(incus list "$trusted_host_ref" --project hacocoon --format csv -c s)" == "STOPPED" ]] || {
   echo "trusted haco-host did not stop for restart acceptance" >&2
   exit 1
 }
-"$haco" setup
+run_host_setup
 [[ "$(incus list "$trusted_host_ref" --project hacocoon --format csv -c s)" == "RUNNING" ]] || {
   echo "trusted haco-host was not restarted by setup" >&2
   exit 1

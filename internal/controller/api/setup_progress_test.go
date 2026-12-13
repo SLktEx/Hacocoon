@@ -102,7 +102,7 @@ func TestNotificationSetupFailureReachesProgressAndJournalOnce(t *testing.T) {
 }
 
 func TestDefaultImageStagesReachProgressAndOwnOneFailureLog(t *testing.T) {
-	stages := []string{"default_image_read", "default_image_project", "default_image_resolve", "default_image_copy", "default_image_write"}
+	stages := []string{"default_image_read", "default_image_project", "default_image_resolve", "default_image_copy", "default_image_build", "default_image_write"}
 	for failed := -1; failed < len(stages); failed++ {
 		name := "success"
 		if failed >= 0 {

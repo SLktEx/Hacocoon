@@ -62,6 +62,11 @@ haco open
 SSH接続を設定してクライアントを起動します。端末の進捗を確認してください。
 Workspace・Envの作成やBaseのbuildを手動で行う必要はありません。
 
+新規setupは同梱OpenSSH Imageを準備してから初期既定に選択します。
+trusted Hostのbuild時通信が必要ですが、その後のEnvironmentのSSH準備は導入済みserverを使います。
+既存インストールの既定設定は保持します。初期準備が中断した場合は
+[初期Imageの復旧](../design/environment-creation.ja.md#初期imageの復旧)に従ってください。
+
 1個なら`/workspace`、複数なら`/workspace/<repository-id>`で編集します。
 自動生成されたIDは`haco repo ls`で確認できます。Git情報も独立しており、
 remoteは`haco://<id>`を使います。Git brokerは自動接続し、Host認証情報はコピーしません。
@@ -75,7 +80,7 @@ openは通信やGitの権限を与えません。承認待ちは別の**信頼�
 Policyで拒否している場合は承認promptを作らないため、`haco config --edit`で
 必要な範囲を確認し、`haco open`を再実行します。作業データは保持します。
 
-初回のSSH準備では`openssh-server`の取得が必要な場合があります。
+古いraw Imageの既定設定や、SSHを含まない独自Imageでは、`openssh-server`の取得が必要な場合があります。
 `haco env list`に表示された環境について、実際のパッケージ取得先hostname・protocol・port
 だけを[egressのPolicy例](../design/egress-authorization.md#policy-example)に従って許可します。
 無制限のワイルドカードを追加しないでください。sshdを含むBaseならこの取得は不要です。

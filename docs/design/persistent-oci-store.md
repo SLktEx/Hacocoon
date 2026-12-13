@@ -143,6 +143,11 @@ and layout. See the
 [Base recipe](../../internal/adapters/incus/defaults/ubuntu-26.04-openssh/README.md)
 for its build entry and pinned versions.
 
+The same owned Environment also runs the bounded
+[Hacocoon project self-build acceptance](packer-base-builds.md#offline-project-self-build-acceptance).
+This supplies project source and tooling explicitly; it does not add Go to the
+Base or establish human/AI handover or AI inference.
+
 ## Default Environment creation flow
 
 Status: **partial**. Default copy/reuse and opt-out are implemented. The bounded

@@ -66,6 +66,12 @@ project files, default starting image, configured storage and Environment, then
 prepares SSH access and launches the client. Follow the progress on the terminal.
 No manual Workspace/Env creation or Base build is required.
 
+Fresh setup prepares the shipped OpenSSH Image before selecting the initial
+default. This needs build-time network access in the trusted Host; subsequent
+Environment SSH preparation uses the already installed server. Existing
+installation defaults are retained. If initial preparation is interrupted, follow
+[initial Image recovery](../design/environment-creation.md#initial-image-recovery).
+
 One repository uses `/workspace`; collections use `/workspace/<repository-id>`.
 Find generated repository IDs with `haco repo ls`. Their independent Git metadata
 uses `haco://<id>`; the managed broker is connected automatically. Host credentials
@@ -81,7 +87,8 @@ request. Waiting work continues after an authorized answer. If Policy denies the
 operation, no approval prompt appears: use `haco config --edit` to review the
 required scope, then retry `haco open`. Existing work is retained.
 
-The initial SSH preparation may need to download `openssh-server`. Permit only
+An older raw-image default or a custom Image without SSH may still need to download
+`openssh-server`. Permit only
 its actual package hostnames/protocols/ports for the Environment shown by
 `haco env list`, following the [egress Policy example](../design/egress-authorization.md#policy-example).
 Do not add an unrestricted wildcard. A Base with sshd already installed needs no

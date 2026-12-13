@@ -89,7 +89,7 @@ HTTP header全体、プロセス環境全体、任意設定object、要求・応
 ## Hostコマンド・エラー・時間
 
 初回の既定 Image 設定では、固定した段階 `default_image_read`、
-`default_image_project`、`default_image_resolve`、`default_image_copy`、
+`default_image_project`、`default_image_resolve`、`default_image_copy`、`default_image_build`、
 `default_image_write` を既存のセットアップ進捗とコントローラーのログに記録します。
 既定参照の読み取り、プロジェクトの照合、Image の解決・コピー、参照の保存を区別します。
 既定参照があれば取得と保存を省略します。記録は既存の段階・状態・理由・所要時間と
@@ -97,6 +97,41 @@ HTTP header全体、プロセス環境全体、任意設定object、要求・応
 セットアップの ERROR は引き続きコントローラーだけが記録します。操作順序、
 キャンセル処理、元のエラーとの対応を保ち、再試行・修復・削除は行いません。
 段階別の証拠が残っていない過去の失敗原因を、この観測で特定したとは扱いません。
+
+初期 Image のビルド失敗では、同じ所有層の ERROR に許可リストで限定した
+`initial_image_phase`・`initial_image_reason`、数値の `exit_code`（未観測時は -1）、
+`stdout_bytes`・`stderr_bytes`、出力打切りの真偽値を加えます。段階は receipt の扱い、
+準備、ビルド、応答検証、公開確認、後始末を区別し、理由は空応答・不正応答・打切り、
+非ゼロ終了、取消、未確認状態などを区別します。検証済みのビルド結果があれば、
+固定の `build_stage`・`build_state` も記録します。非公開の初期化 receipt には同じ診断項目
+だけを保存し、出力本文、生のエラー、引数、環境変数は含めません。診断は再試行や復旧の
+権限を与えません。既存 CI の失敗診断は、試験環境の後始末前にこれらの検証済み項目だけを
+取り出せます。元の失敗を保ち、receipt 全文や任意の子プロセス出力は公開しません。
+
+初期化記録の診断は、固定の `installed` または `incus-fixture` だけを指定できます。
+任意のファイルパスや環境変数で読取先を変更できません。導入済み環境では
+`/var/lib/hacocoon/initial-image/result.json`、試験では既存の非公開作業ディレクトリから
+固定の `haco-root/initial-image/result.json` を読みます。各ディレクトリをリンク追跡なしで
+開き、実行者の所有と他者による書込禁止を確認して、次の要素をその記述子から開きます。
+試験の起点と記録ディレクトリには非公開の権限を要求します。記録は非公開・単一リンクの
+通常ファイルに限定し、リンク追跡や FIFO 待機をせず、最大 64 KiB だけを受理します。
+診断による状態の作成・修復は行いません。
+
+setup 失敗後、既存の CI 診断は初期化記録が指す Packer receipt 一件だけを追加確認できます。
+読取の前後で trusted Host の役割と記録済みの個体識別を照合し、正確なビルドディレクトリ内の
+非公開・単一リンクの通常ファイルだけを受理します。出力するのは固定の記録状態・ビルド段階・
+import 段階、固定の import エラー分類、返却 revision と builder の有無だけです。
+識別子、名前、パス、digest、生のエラー、出力本文は含めません。import の request 記録は
+永続化した実行意図であり、controller の受理を証明しません。欠落・不正な観測から再実行や
+成功を認めません。
+
+固定の Incus 観測コマンドは一件につき最大十秒待ちます。Windows の新規導入失敗では、
+まず実行中の配布環境一覧を確認し、この試験で新規作成した実行中の環境に限って同じ reader を
+最大六十秒で実行します。ログイン、setup、再起動、修復は行いません。一覧は確認時点の状態であり、
+読取コマンドの入場までに停止した WSL を原子的に起動禁止にする保証ではありません。コマンド出力は非公開の
+一時ファイルへ取得し、読取と受理を制限します。受理する文書は最大 8 KiB であり、一時ファイルへの
+全書込量に対する上限ではありません。診断や表示の失敗でも元の導入失敗を保ちます。
+この診断は controller の journal や receipt 全文を公開ログへコピーしません。
 
 Windows転送の子プロセス失敗は、`operation=windows_tunnel_companion`、固定の
 `stage`（pipe/start/prepare/wait）、`reason`（other/wait_delay/exit/signaled/timeout/canceled/pipe_closed）、

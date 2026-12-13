@@ -18,14 +18,27 @@ import (
 )
 
 func TestWorkspaceMeasurementSizeIsExplicitAndBounded(t *testing.T) {
-	for input, want := range map[string]int64{"": storageMeasurementFileBytes, "8388608": storageMeasurementFileBytes, "1073741824": 1 << 30} {
+	for input, want := range map[string]int64{"": storageMeasurementFileBytes, "8388608": storageMeasurementFileBytes, "1073741824": 1 << 30, "10737418240": 10 << 30} {
 		if got, err := workspaceMeasurementFileBytes(input); err != nil || got != want {
 			t.Fatalf("size %q: got %d, err %v", input, got, err)
 		}
 	}
-	for _, input := range []string{"0", "-1", "1", "10737418240", "107374182400", "1<<30", " 1073741824", "01073741824"} {
+	for _, input := range []string{"0", "-1", "1", "10737418241", "107374182400", "1<<30", " 1073741824", "01073741824", "010737418240"} {
 		if _, err := workspaceMeasurementFileBytes(input); err == nil {
 			t.Fatalf("accepted unsupported payload size %q", input)
+		}
+	}
+}
+
+func TestWorkspaceMeasurementCapacityFloor(t *testing.T) {
+	for size, want := range map[int64]uint64{storageMeasurementFileBytes: 0, 1 << 30: 8 << 30, 10 << 30: 44 << 30} {
+		if got, err := workspaceMeasurementRequiredBytes(size); err != nil || got != want {
+			t.Fatalf("capacity for %d bytes: got %d, want %d, err %v", size, got, want, err)
+		}
+	}
+	for _, size := range []int64{0, -1, (1 << 30) + 1, (10 << 30) + 1, 100 << 30} {
+		if _, err := workspaceMeasurementRequiredBytes(size); err == nil {
+			t.Fatalf("unsupported payload admitted: %d", size)
 		}
 	}
 }
@@ -73,7 +86,7 @@ func TestStorageMeasurementExplicitSizeAndCancellation(t *testing.T) {
 	if err != nil || hashes["base"] != hex.EncodeToString(digest[:]) {
 		t.Fatal("explicit payload size or digest differs", err)
 	}
-	for _, size := range []int64{0, -1, int64(len(payload)) - 1, int64(len(payload)) + 1, (1 << 30) + 1} {
+	for _, size := range []int64{0, -1, int64(len(payload)) - 1, int64(len(payload)) + 1, (10 << 30) + 1} {
 		if _, err := storageMeasurementHashesWithSize(context.Background(), path, size); err == nil {
 			t.Fatalf("accepted invalid or mismatching size %d", size)
 		}
@@ -82,6 +95,13 @@ func TestStorageMeasurementExplicitSizeAndCancellation(t *testing.T) {
 	cancel()
 	if _, err := storageMeasurementHashesWithSize(ctx, path, int64(len(payload))); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled observation did not stop", err)
+	}
+	// Empty payload directories are valid after the final unlink at every size.
+	if err := os.Remove(filepath.Join(path, "base")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storageMeasurementHashesWithSize(context.Background(), path, 10<<30); err != nil || len(got) != 0 {
+		t.Fatal("10 GiB bound or post-unlink observation refused", err)
 	}
 }
 

@@ -87,6 +87,15 @@ Base名、image fingerprint、artifact hash/size、段階、controller側の `bu
 `--json` は状態と保持identityを返します。source・子process出力・認証情報を
 controllerのログには入れません。
 
+既存の import 記録の保存時に、固定の `import_step` も記録します。importer 呼出前は
+`request`、検証済みの ready 応答を受けた後は `cleanup` です。importer の失敗・不確かな
+応答には、既知の型付きエラー／状態コードだけから分類した `import_error` を加え、任意の
+エラー文言は保存しません。検証で拒否した後の保存処理や、import・cleanup の追加呼出しは
+行いません。request 記録は実行意図であり、controller の受理を証明しません。項目の欠落は
+未観測であり、imported 記録だけでは転送ファイルの後始末完了を証明できません。
+CI へ公開する上限付きの項目と、読取専用の所有権確認は
+[ログ](../reference/logging.ja.md)で定義します。
+
 HCL不正、init／plugin／provisioner失敗、中断、export失敗、nested cleanup失敗では
 importを開始しません。変更結果が不明ならreceiptとresourceを復旧必要として保持します。
 stream中断やimport応答不明でもartifactとcontroller identityを残し、
@@ -101,3 +110,39 @@ Packer各段階とimage exportにwrapperの固定timeoutは設けません。
 worker終了時はcgroup内の子processも停止し、CLI中断はその操作のserviceだけを停止要求します。
 管理操作・通信停滞・cleanupの待ち時間は有限のままです。CLIの強制終了ではworkerが継続する場合があるため、
 正確なreceiptとserviceを確認し、必要ならそのserviceを停止します。永続記録を保持し、推測cleanupはしません。[ADR 0114](../adr/0114-trusted-host-nested-packer.ja.md)がADR 0089を置き換えます。
+
+## オフラインでの自己ビルド受入
+
+既存の実Incus試験 `TestRealIncusPackerBaseBuildE2E` は、配布Base、通常Workspace、
+所有OCI Store、ローカルで組み立てたshell imageを再利用し、Hacocoonの実際の
+`cmd/haco` をビルドして `internal/core` のテストを実行します。DockerはUID/GID 1000、
+ネットワークなし、rootfs・ソース・SDKは読み取り専用で動かします。capabilityと管理socketは
+渡さず、出力・cache・一時ファイルだけを別の書き込み先へ置きます。既存のguestコマンド3分、
+fixture全体60分の上限は維持します。通常Environmentへ明示的に渡すプロジェクト用ツールであり、
+Baseの不足を試験側で補う処理ではありません。
+
+破棄可能なLinux/amd64のIncusホストで既存の実機試験を実行する前に、変更のないcheckoutから
+新しい非公開入力ディレクトリを作成します。
+
+```bash
+python3 tools/prepare-oci-runtime-fixture.py --project /tmp/haco-project-inputs
+export HACO_E2E_SELF_BUILD_ASSETS=/tmp/haco-project-inputs
+```
+
+helperはcheckoutの正確なcommitからGit追跡ファイルをarchive化し、`.git` と未追跡ファイルを
+含めません。公開Go proxy・checksumサービスから、記録された公開依存だけをvendor化します。
+既存Goツールを認証情報のない専用環境で実行し、replace・exclude指定や依存lockの変更を拒否します。
+Linux/amd64のGo 1.26.7は公式URLから取得して固定SHA-256を照合します。Hostのhome、Git設定、
+認証情報、build cacheは複製しません。link・sparse・特殊ファイル・不正archive pathを拒否し、
+各archiveを128 MiB、50,000項目、展開後768 MiBまでに制限します。固定manifestへソースcommitと
+3入力のdigestを記録します。実機fixtureは検証済みの単一link通常ファイルだけを専用領域へ複製し、
+所有Environment内でも展開前にhashを再確認します。
+
+準備先とguest Workspaceの空き容量は、それぞれ観測時に4 GiB以上必要です。保守的な余裕であり、
+容量予約や厳密なdisk quotaではありません。Dockerのこの処理にはCPU 2個、RAM 2 GiB、PID 256の
+上限を設けます。実バイナリと実行済みのcoreテスト成功、出力のUID/GID 1000所有を確認し、
+バイナリ・テスト記録のhashとテスト件数だけを報告します。既存のEnvironment停止・再開後にも
+再ビルドせず同じhash・所有者であることを確認します。guest成果物は既存の正確なEnvironment・Workspace・
+Store削除対象です。終了後は指定した入力ディレクトリを削除してください。実機失敗時の所有資源は
+既存の診断・後始末手順を維持します。helperや単体試験の成功だけで、実機の自己ビルド、
+CLIの切離し実行、Codex推論、人間・AIの引き継ぎが成功したとは扱いません。

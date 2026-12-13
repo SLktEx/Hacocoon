@@ -28,7 +28,7 @@ local CI から実行する。権限境界は [CI trust boundary](../../.github/
 | Windows/WSL の v0.62.0 からの更新 | `windows-installer-e2e`: windows-release-upgrade | SHA-256 を固定した公開版で作業データと SSH 接続を用意し、同じ WSL 登録に候補版の BAT を適用する。環境、Git の変更、Base、スナップショット、OCI Store、Policy の保持と SSH 再接続を検証する。 |
 | installed Environment egress | `windows-installer-e2e`: windows-egress | 独立した fresh packaged install で Environment HTTPS と direct-egress 拒否を検証する。 |
 | Windows/WSL native interop | `windows-installer-e2e`: windows-interop | 独立した fresh packaged install で通常 Host entry と Windows executable/PATH/stdout/stderr interop を検証する。 |
-| SSH・IDE・preview・transfer | `windows-installer-e2e`: windows-access | 独立した fresh packaged install で strict OpenSSH、VS Code、preview、transfer を検証し、専用 interop probe は重複させない。 |
+| SSH・IDE・preview・transfer | `windows-installer-e2e`: windows-access | 独立した fresh packaged install で、許可ルールを事前追加せず default-deny Policy を保持した既定 Image を明示せずに使う通常の Environment 作成と Windows SSH を最初に検証する。その後、独自 Base の OpenSSH、VS Code、preview、transfer を検証し、専用 interop probe は重複させない。 |
 | Host customization | `windows-installer-e2e`: windows-host-customization | 独立した fresh packaged install で Host setup の保存、replay、更新、失敗表示、clear を検証する。 |
 | reclamation・保持データ | `windows-installer-e2e`: windows-reclamation | 独立した fresh packaged install で transfer fixture を保持し、Linux stage、Windows/public reclamation、回収後データを検証する。 |
 | native notification review | `windows-installer-e2e`: windows-notification | 独立した fresh packaged install で native review registration と notification route を検証する。 |

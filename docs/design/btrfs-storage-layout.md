@@ -181,10 +181,11 @@ guest; Snapshot, copy and resource deletion use the existing public lifecycle.
 By default, an 8 MiB random file is captured, unlinked from its original
 Workspace while saved data remains, restored and copied. A second file of the
 same size is written only in the final copy. The fixture input
-`HACO_E2E_WORKSPACE_STORAGE_BYTES=1073741824` selects 1 GiB per file for this
-Workspace interval only; empty or `8388608` retains the default, and other
-values are rejected before fixture resource creation. The final copy therefore
-contains 2 GiB of payload after its independent write. Rootfs files and ordinary
+`HACO_E2E_WORKSPACE_STORAGE_BYTES=1073741824` selects 1 GiB per file and
+`10737418240` selects 10 GiB per file for this Workspace interval only. Empty or
+`8388608` retains the default; other values, including 100 GiB, are rejected before
+fixture resource creation. The final copy therefore contains 2 GiB or 20 GiB of
+payload after its independent write. Rootfs files and ordinary
 unit-test inputs remain 8 MiB. The fixture then deletes the saved Snapshot and restored
 source, samples the surviving copy, and unlinks both payload files there. It
 preserves the aggregate fixture's original Git/content/ownership/cleanup checks.
@@ -206,13 +207,14 @@ and resume. Unexpected state or failed observation retains the fixture, includin
 paused instances, rather than guessing cleanup. Each sampling phase is bounded
 by two minutes and each command by one minute; fixed payload files must be
 regular, single-link and exactly the selected size. Hashing streams through a
-small buffer and checks cancellation between reads. The overall 45-minute
-fixture and 55-minute test-runner budgets remain unchanged. Nothing modifies
+small buffer, rejects per-file bounds above 10 GiB and checks cancellation between
+reads. The overall 45-minute fixture, 55-minute test-runner and 65-minute native
+job budgets remain unchanged; exceeding a deadline fails the attempt. Nothing modifies
 a backing subvolume, loop device or mount directly.
 
-Before each 1 GiB payload write, the observer revalidates the managed pool and
-requires at least 8 GiB available in both the Btrfs filesystem and the filesystem
-containing its backing file. The incremental budget allows four payload copies
+Before each 1 GiB or 10 GiB payload write, the observer revalidates the managed pool
+and requires respectively 8 GiB or 44 GiB available in both the Btrfs filesystem
+and the filesystem containing its backing file. The incremental budget allows four payload copies
 (saved/restored/copy plus delta) without assuming CoW savings, plus the existing
 4 GiB aggregate archive allowance as headroom. Linux
 [`statfs`](https://man7.org/linux/man-pages/man2/statfs.2.html) available-block
@@ -244,7 +246,7 @@ git diff --exit-code
 go build -o /tmp/haco-snapshot-cli ./cmd/haco
 go test -c -o /tmp/haco-snapshot-storage.test ./internal/adapters/incus
 sudo env HACO_E2E_SNAPSHOT_AGGREGATE=1 \
-  HACO_E2E_WORKSPACE_STORAGE_BYTES=1073741824 \
+  HACO_E2E_WORKSPACE_STORAGE_BYTES=10737418240 \
   HACO_E2E_SNAPSHOT_CLI=/tmp/haco-snapshot-cli \
   HACO_E2E_INCUS_RESUME_POOL=<managed-pool> \
   HACO_E2E_INCUS_RESUME_IMAGE=<full-cached-image-fingerprint> \
@@ -253,15 +255,16 @@ sudo env HACO_E2E_SNAPSHOT_AGGREGATE=1 \
 ```
 
 The maintained `incus-snapshots` job requires this test, supplies the CLI and
-explicitly selects the 1 GiB Workspace option. Other callers, including coverage,
+explicitly selects the 10 GiB Workspace option. Other callers, including coverage,
 retain the 8 MiB default; no additional workflow or job is introduced. The test
 prints its private failure-recovery catalog before resource creation and cleans
 only exact owned resources on success. Retain the complete receipt and exact
 compiled commit. This measures Workspace data, not the separate rootfs/Image
 branch and retained-archive interval below. Those archive roundtrips do not
-contain this Workspace payload, so this option does not establish 1 GiB archive
-transfer, a compression ratio or deduplication savings. No 10 GiB or 100 GiB
-workload is started. Actual 1 GiB native acceptance, general Base-build
+contain this Workspace payload, so this option does not establish 1 GiB or 10 GiB
+archive transfer, a compression ratio or deduplication savings. No 100 GiB workload
+is started. The earlier 1 GiB acceptance remains bound to its recorded source;
+actual 10 GiB native acceptance, general Base-build
 efficiency and completed physical reclamation require separate evidence; logical
 deletion does not require a capacity reduction to be reported faithfully.
 

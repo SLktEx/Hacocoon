@@ -69,7 +69,14 @@ func RegisterSetup(server *control.Server, service setupService) error {
 			if errors.Is(err, recipes.ErrExecutionFailed) {
 				message, code = "Trusted Host customization failed", "customization_failed"
 			}
-			logging.FromContext(ctx).ErrorContext(ctx, message, "stage", stage, "reason", reason)
+			attributes := []any{"stage", stage, "reason", reason}
+			if d, ok := recipes.InitialImageFailureDetails(err); ok {
+				attributes = append(attributes, "initial_image_phase", d.Phase, "initial_image_reason", d.Reason,
+					"exit_code", d.ExitCode, "stdout_bytes", d.StdoutBytes, "stderr_bytes", d.StderrBytes,
+					"stdout_truncated", d.StdoutTruncated, "stderr_truncated", d.StderrTruncated,
+					"build_stage", d.BuildStage, "build_state", d.BuildState)
+			}
+			logging.FromContext(ctx).ErrorContext(ctx, message, attributes...)
 			return nil, control.NewStatusError(code, fmt.Sprintf("Host setup failed: stage=%s reason=%s", stage, reason))
 		}
 		return PingResponse{ProtocolVersion: control.ProtocolVersion}, nil

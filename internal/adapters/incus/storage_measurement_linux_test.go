@@ -17,6 +17,7 @@ import (
 )
 
 const storageMeasurementFileBytes = 8 << 20
+const maxStorageMeasurementFileBytes = 10 << 30
 
 type storagePoolMeasurement struct {
 	t       *testing.T
@@ -82,7 +83,7 @@ func storageMeasurementHashes(path string) (result map[string]string, resultErr 
 }
 
 func storageMeasurementHashesWithSize(ctx context.Context, path string, fileBytes int64) (result map[string]string, resultErr error) {
-	if fileBytes <= 0 || fileBytes > 1<<30 {
+	if fileBytes <= 0 || fileBytes > maxStorageMeasurementFileBytes {
 		return nil, fmt.Errorf("invalid measurement payload bound")
 	}
 	if err := ctx.Err(); err != nil {
@@ -124,7 +125,7 @@ func storageMeasurementHashesWithSize(ctx context.Context, path string, fileByte
 		opened, statErr := file.Stat()
 		digest := sha256.New()
 		// io.Copy uses a small streaming buffer; the context reader checks the
-		// observation deadline between reads, including for the 1 GiB option.
+		// observation deadline between reads, including the bounded 10 GiB option.
 		count, readErr := io.Copy(digest, io.LimitReader(&archiveContextReader{ctx: ctx, reader: file}, fileBytes+1))
 		closeErr := file.Close()
 		if statErr != nil || !os.SameFile(info, opened) || readErr != nil || closeErr != nil || count != fileBytes {

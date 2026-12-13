@@ -178,13 +178,29 @@ run_standalone_e2e() {
   bash test/e2e/incus_standalone.sh
 }
 
-run_core_e2e() {
+run_core_e2e() (
   require_github_hosted_runner
+  local uid gid groups local_conf
+  uid="$(id -u)"
+  gid="$(id -g)"
+  groups="$(id -G)"
+  [[ "$uid" != "0" ]] || fail "Core CLI acceptance must run as the ordinary runner user"
   export HACO_E2E_INCUS=1
 
   python3 tools/ci_required_tests.py --expect TestRealIncusWorkspaceLifecycleE2E -- go test -v -timeout=10m -count=1 -run '^TestRealIncusWorkspaceLifecycleE2E$' ./internal/adapters/incus
-  bash test/e2e/incus.sh
-}
+
+  # Archive import uses the selected local Unix daemon; it must not silently
+  # fall back from the TLS remote used by the independent lifecycle test above.
+  # Give only this ordinary-user journey the package's standard local authority,
+  # keeping its workspace UID/GID and the caller's TLS configuration unchanged.
+  local_conf="$(mktemp -d "${RUNNER_TEMP:?}/haco-core-incus-client.XXXXXX")"
+  trap 'rm -rf -- "$local_conf"' EXIT
+  INCUS_CONF="$local_conf" incus remote switch local
+  sudo --preserve-env=PATH,HOME,GOFLAGS,GOCOVERDIR,GOTOOLCHAIN \
+    /usr/bin/setpriv --reuid="$uid" --regid="$gid" \
+    --groups="${groups// /,},incus-admin" --inh-caps=-all -- \
+    env "INCUS_CONF=$local_conf" HACO_E2E_INCUS=1 bash test/e2e/incus.sh
+)
 
 incus_diag() {
   if incus info >/dev/null 2>&1; then
