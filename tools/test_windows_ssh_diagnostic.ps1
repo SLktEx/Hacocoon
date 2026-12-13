@@ -204,3 +204,5 @@ if ($case.Message -cne 'Desktop acceptance failed: vscode, preview; independent 
 $case = Invoke-SSHCleanupFixture $false $false $false $true $false
 if (-not $case.Message -or -not $case.CleanupFailed -or $case.PrimaryFailed) { throw 'Local cleanup exception was swallowed' }
 Write-Host 'SSH completed capture / safe receipts / primary and cleanup failures / broken sink: PASS'
+
+& (Join-Path $PSScriptRoot 'test_windows_preview_diagnostic.ps1')
