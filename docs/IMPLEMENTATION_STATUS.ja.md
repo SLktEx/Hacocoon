@@ -65,7 +65,9 @@ Physical Host のループバック拒否、DNS の固定、Environment 内の l
 受入済みmain `c4225460`には、新規default-denyでのWindows SSH、別Environmentでの
 VS Code、20環境のオフラインコマンド、10 GiB Workspace、非root Dockerでの自己ビルド成果物保持の
 [source付きhosted検証証拠](status/acceptance-evidence.ja.md#current-practical-acceptance)があります。
-AI推論は0件です。後続plugin seed・detach候補、本人PCでの受入、同一所有者による
+AI推論は0件です。候補`4c590e0f`では[seed・detachの限定した実機経路が成功](status/acceptance-evidence.ja.md#pinned-plugin-detached-native)しましたが、
+10 GiB snapshot試験が失敗し、候補全体は未受入です。writerの時間枠修正は新しいchecked sourceの
+受入結果で判断し、局所試験・レビューと実機結果を区別します。本人PCでの受入、同一所有者による
 人間・AI引継ぎ、v0.69.0正式公開は未完了です。
 
 実装済み: Windowsの通知用起動は、作成時から子孫プロセスを所有する。

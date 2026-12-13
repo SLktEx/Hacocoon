@@ -6,6 +6,39 @@
 
 成功・失敗・スキップは試験構成に結び付けて読みます。同じ実行内の一部成功や後続の成功だけで、別の失敗原因が解決したとは判断しません。日々の実行ログを追記するのではなく、判断を変える証拠と未解決事項だけを更新します。
 
+<a id="pinned-plugin-detached-native"></a>
+## 固定plugin seedとDocker detachで確認した実機結果
+
+[#790](https://github.com/SLktEx/Hacocoon/pull/790)のsource
+`4c590e0ffca2f72f4011855d4f4f2852f0735100`、受入済みmain `c4225460`上の
+checked merge `9b8ba2640e06f944bfaf6e230f49dc8905a1d571`は、同じtree
+`758d25a009b5d73b9ab674e8e1a631344bf99ae3`です。
+以下の実機経路は成功しましたが、別の10 GiB snapshot試験が失敗したため、
+**このsource全体は未受入**です。
+
+| 実機経路 | 確認した結果 |
+| --- | --- |
+| 通常setup | [配布相当Ubuntu](https://github.com/SLktEx/Hacocoon/actions/runs/49076064925/job/150960276848)、[Core](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277266)、[Host coverage](https://github.com/SLktEx/Hacocoon/actions/runs/49076064880/job/150960276909)で固定seed実装を含む通常setupと初期Imageのbuild・設定保存が成功。CoreとHost coverageでは、その後のdefault読取り2回で初期Imageを再buildしていません。 |
+| Packer seed | [Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277301)で、通常buildを2回行い、各operation専用pluginディレクトリの削除後も同じ固定Incus plugin 1.0.5 seedを確認しました。実機はLinux AMD64です。存在しない版を要求する反例は引き続きinitで失敗し、以前のBaseとEnvironmentを保持しました。すべての外部通信がないことをpacket captureで確認した結果ではありません。 |
+| Docker detach | 同jobで**Hacocoon Environment 1個・Docker workload 3個・AI推論0件**を確認。オフラインのUID/GID 1000 workloadは起動caller終了後も確認でき、別の通常呼出しでstdout/stderr・終了17・成果物2個を回収しました。正確なwait callerの取消は130となり、同じcontainer ID/StartedAtで処理を保持。明示停止のworkload終了は23で、sentinelは不変、正確なcontainer ID 3個の削除も確認しました。 |
+| 自己ビルド成果物 | 同jobでchecked mergeのsourceをbuildし、core試験24イベントが成功。Environment停止・再開とDockerの明示起動後もbinaryと試験receiptのhash・UID/GID 1000を保持しました。再開後の再build・再test、source編集、管理Gitの引継ぎは行っていません。 |
+
+Packer試験の**439.35秒**は試験全体の時間で、detached workloadの実行時間ではありません。
+短いready/release応答では、150秒超のdetach処理、任意のSIGKILL、通信切断からの復帰、
+自動再接続・再実行、Codex推論は実証していません。通常の`haco exec`は接続喪失で取消される
+同期実行のままで、この継続はDocker既存の寿命管理を使います。workloadへ管理socketや
+認証情報を渡していません。
+
+[10 GiB snapshot job](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277225)は、
+44 GiBの空き容量条件を通過後、容量ログの約60.101秒後に`writePayload`呼出しで失敗しました。
+結果は汎用Incusコマンドの`exit=-1 / runner_error=true`で、`dd`と所有確認queryの区別、
+型付きdeadlineエラー、I/O原因までは分かりません。このsourceで完了した10 GiB payload・hash・CoWの
+結果は得ていません。失敗したfixtureは保持し、汎用cleanupは想定外instanceの削除を拒否しました。
+記録したローカルcheckpoint `bbfdc89ac2778b8c1ba28784abc4f0520b82a5f7`の時点では、
+局所回帰と独立レビューのみを実施し、成功していました。この修正は既存の親期限内で
+固定10 GiB writerだけに120秒のコマンド枠を与えます。受入は新しいchecked sourceの結果で判断し、
+この修正や上記の成功を、失敗した`4c590e0f` runの成功へ読み替えません。
+
 <a id="current-practical-acceptance"></a>
 ## 受入済みの初回開発・並列実行・自己ビルド
 
@@ -33,9 +66,10 @@ checked merge`c33df793d8b731190362cc585294a1f579d6e5be`の結果です。
 終了コード7、取消・状態確認、所有資源の削除も確認しました。callerは接続を維持しており、
 このオフライン試験はcallerから独立したジョブ寿命や実AI開発の証明ではありません。
 
-後続の固定plugin seed・Docker detach候補は、実機受入がまだ完了していません。
-本人PC、Codex実推論、同一非rootのWorkspace・branch・未commit状態の引継ぎ、
-v0.69.0正式公開は未検証または未完了です。hosted CIの成功でこれらを完了とは扱いません。
+後続の固定plugin seed・Docker detach経路は[限定した実機成功](#pinned-plugin-detached-native)を
+確認しましたが、その候補全体は未受入です。本人PC、Codex実推論、同一非rootの
+Workspace・branch・未commit状態の引継ぎ、v0.69.0正式公開は未検証または未完了です。
+hosted CIの成功でこれらを完了とは扱いません。
 
 <a id="initial-image-setup-failure"></a>
 ## 初期Image準備を通常導入へ組み込んだ候補の失敗

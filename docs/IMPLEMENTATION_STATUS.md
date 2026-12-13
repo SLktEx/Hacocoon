@@ -62,7 +62,10 @@ and guest localhost acceptance remain separate. See
 Accepted main `c4225460` has [source-bound hosted evidence](status/acceptance-evidence.md#current-practical-acceptance)
 for fresh default-deny Windows SSH, separate-Environment VS Code use, 20 offline
 command Environments, a 10 GiB Workspace and non-root Docker self-build artifact retention.
-AI inference remains zero. The subsequent plugin-seed/detach candidate, user-PC
+AI inference remains zero. Candidate `4c590e0f` has [scoped native seed/detach passes](status/acceptance-evidence.md#pinned-plugin-detached-native),
+but its 10 GiB snapshot lane failed and the candidate remains unaccepted overall.
+The scoped writer-budget correction requires acceptance of its exact new checked
+source; local tests/review alone do not establish that acceptance. User-PC
 acceptance, same-owner human/AI handover and formal v0.69.0 release remain incomplete.
 
 Implemented: Windows private notification launches own their descendants from

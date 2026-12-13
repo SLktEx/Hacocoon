@@ -190,8 +190,9 @@ second live container must remain unchanged. Successful cleanup removes only the
 three verified, exited IDs and confirms their absence. Unknown ownership or
 failure retains the parent's Environment for diagnosis.
 
-These are test definitions until exact-source native execution passes. The
-handshake adds no mandatory three-minute sleep and does not prove a detached
+[Exact-source native execution](../status/acceptance-evidence.md#pinned-plugin-detached-native)
+passed this handshake on `4c590e0f`; that candidate still failed its separate
+10 GiB snapshot lane. The handshake adds no mandatory three-minute sleep and does not prove a detached
 workload ran longer than 150 seconds, resolve a particular caller's 150-second
 limit, or establish Codex inference. Longer attached CLI measurements are separate
 evidence. Environment stop/restart does not automatically start Docker or resume
@@ -203,7 +204,8 @@ Status: **partial**. Default copy/reuse and opt-out are implemented. The bounded
 installed Ubuntu CLI gate passed automatic Host image copy, detached deletion,
 same-Workspace retained Store recreation and populated-Host opt-out; see
 [the exact evidence](../status/acceptance-evidence.md#installed-oci-cli).
-Guest offline execution and broader Docker/runtime acceptance remain incomplete.
+[Offline UID 1000 Docker execution and explicit restart](../status/acceptance-evidence.md#current-practical-acceptance)
+passed on the identified accepted source. Broader Docker/runtime acceptance remains incomplete.
 Old-version and custom OCI layout migration are outside the current [#275](https://github.com/SLktEx/Hacocoon/issues/275)
 scope; current-version Workspace/OCI data retention and ownership checks remain
 required. The explicit Store
@@ -246,7 +248,7 @@ reattached to Host. Reusing a Workspace's retained Store preserves guest changes
 Copy failure must retain source/target identities and the writer-stopped state
 until completion or absence is proven. The backend now permits the exact owned Host area only through the pause/copy/resume
 protocol in ADR 0031; other attached sources remain refused. This is a provider
-slice with fresh Host binding, not existing-data migration or application recovery acceptance. Dedicated Host-area copy and independent image-use/mutation/deletion fixtures passed. The installed Ubuntu CLI also passed exact image/Store identity retention through deletion and same-Workspace recreation. Guest offline execution, broader installed/runtime configurations and interrupted-operation combinations remain incomplete; see [acceptance evidence](../status/acceptance-evidence.md#installed-oci-cli).
+slice with fresh Host binding, not existing-data migration or application recovery acceptance. Dedicated Host-area copy and independent image-use/mutation/deletion fixtures passed. The installed Ubuntu CLI also passed exact image/Store identity retention through deletion and same-Workspace recreation. [Offline Docker workloads passed](../status/acceptance-evidence.md#current-practical-acceptance); broader installed/runtime configurations and interrupted-operation combinations remain incomplete. This is separate from the [installed OCI CLI evidence](../status/acceptance-evidence.md#installed-oci-cli).
 
 ## Independent offline copies
 
