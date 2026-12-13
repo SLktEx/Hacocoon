@@ -89,7 +89,7 @@ HTTP header全体、プロセス環境全体、任意設定object、要求・応
 ## Hostコマンド・エラー・時間
 
 初回の既定 Image 設定では、固定した段階 `default_image_read`、
-`default_image_project`、`default_image_resolve`、`default_image_copy`、
+`default_image_project`、`default_image_resolve`、`default_image_copy`、`default_image_build`、
 `default_image_write` を既存のセットアップ進捗とコントローラーのログに記録します。
 既定参照の読み取り、プロジェクトの照合、Image の解決・コピー、参照の保存を区別します。
 既定参照があれば取得と保存を省略します。記録は既存の段階・状態・理由・所要時間と
@@ -97,6 +97,16 @@ HTTP header全体、プロセス環境全体、任意設定object、要求・応
 セットアップの ERROR は引き続きコントローラーだけが記録します。操作順序、
 キャンセル処理、元のエラーとの対応を保ち、再試行・修復・削除は行いません。
 段階別の証拠が残っていない過去の失敗原因を、この観測で特定したとは扱いません。
+
+初期 Image のビルド失敗では、同じ所有層の ERROR に許可リストで限定した
+`initial_image_phase`・`initial_image_reason`、数値の `exit_code`（未観測時は -1）、
+`stdout_bytes`・`stderr_bytes`、出力打切りの真偽値を加えます。段階は receipt の扱い、
+準備、ビルド、応答検証、公開確認、後始末を区別し、理由は空応答・不正応答・打切り、
+非ゼロ終了、取消、未確認状態などを区別します。検証済みのビルド結果があれば、
+固定の `build_stage`・`build_state` も記録します。非公開の初期化 receipt には同じ診断項目
+だけを保存し、出力本文、生のエラー、引数、環境変数は含めません。診断は再試行や復旧の
+権限を与えません。既存 CI の失敗診断は、試験環境の後始末前にこれらの検証済み項目だけを
+取り出せます。元の失敗を保ち、receipt 全文や任意の子プロセス出力は公開しません。
 
 Windows転送の子プロセス失敗は、`operation=windows_tunnel_companion`、固定の
 `stage`（pipe/start/prepare/wait）、`reason`（other/wait_delay/exit/signaled/timeout/canceled/pipe_closed）、

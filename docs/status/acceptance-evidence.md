@@ -6,6 +6,40 @@ Status: recorded acceptance evidence. Except for explicitly marked local candida
 
 Read each pass, failure and skip within its fixture and candidate. A narrower or later pass does not establish the cause of a different failure. Maintain evidence that changes support decisions and unresolved limits here, rather than appending daily run logs.
 
+<a id="initial-image-setup-failure"></a>
+## Initial Image setup integration failure
+
+The first fresh-default SSH candidate,
+`ff256a6120cde8b1162b924f0677d405bf69150b`
+([#783](https://github.com/SLktEx/Hacocoon/pull/783), checked merge
+`d3a79ebad5abca38611fd01c3fc3fdbb3feadfb5` on main
+`d79f7219347299da45f9759d69c5b7457bc57464`), **failed ordinary setup**.
+The [Ubuntu installer](https://github.com/SLktEx/Hacocoon/actions/runs/49051986779/job/150882971026),
+[Incus Core journey](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971102)
+and [Host coverage journey](https://github.com/SLktEx/Hacocoon/actions/runs/49051986857/job/150882970982)
+reached `default_image_build` and returned `recovery_required`.
+Their available logs did not identify the inner Packer/publication failure.
+
+The [Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49051986748)
+completed with three native/component/package successes, eight installed-product
+failures at the same setup stage, and a failed evidence aggregate. The v0.62.0
+prerequisite installation passed before the candidate's in-place upgrade failed;
+retained-data acceptance after that upgrade was not reached. No fresh-default SSH
+marker, preview execution or confirmed initial-Image owned cleanup was observed.
+The bounded stage times do not establish a 15-minute setup timeout.
+
+In contrast, the same candidate's
+[required Packer test](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971040)
+passed in 380.78 seconds, including the shipped OpenSSH/nerdctl/Docker recipe,
+ordinary CLI build/import, non-root offline Docker and retained-data continuation.
+The Go test workflow's eleven jobs passed, while lint reported two staticcheck
+suggestions. Recipe acceptance and component success therefore do not establish
+normal setup integration. These failed workflows were not blindly rerun, and
+this candidate was not merged. A subsequent diagnostic candidate retains only
+validated phases, reasons, exit codes, byte counts and truncation flags; private
+subprocess text remains excluded. Fresh default-deny SSH remains unproven until
+the ordinary packaged path actually passes.
+
 <a id="integrated-practical-acceptance"></a>
 ## Integrated Docker, sustained execution and Windows acceptance
 

@@ -43,26 +43,26 @@ func (p *BaseProvider) EnsureDevelopmentImage(ctx context.Context, privateRoot s
 
 func (p *BaseProvider) buildInitialDevelopmentImage(ctx context.Context, operation, expectedHost string, image core.BaseName) (basebuild.Result, error) {
 	if !core.ValidEnvironmentInstanceID("env-"+operation) || image != core.BaseName(string(developmentImageName)+"-"+operation) {
-		return basebuild.Result{}, core.ErrInvalidArgument
+		return basebuild.Result{}, recipes.InitialImageFailure("prepare", "invalid_request", nil, core.ErrInvalidArgument)
 	}
 	if _, configured := p.sources[image]; configured {
-		return basebuild.Result{}, errors.Join(core.ErrRecoveryRequired, core.ErrAlreadyExists)
+		return basebuild.Result{}, recipes.InitialImageFailure("prepare", "source_conflict", nil, core.ErrAlreadyExists)
 	}
 	if actual, err := p.TrustedHostIdentity(ctx); err != nil || actual != expectedHost {
-		return basebuild.Result{}, errors.Join(err, core.ErrCapabilityStale)
+		return basebuild.Result{}, recipes.InitialImageFailure("prepare", "host_identity", nil, errors.Join(err, core.ErrCapabilityStale))
 	}
 	if err := ctx.Err(); err != nil {
-		return basebuild.Result{}, err
+		return basebuild.Result{}, recipes.InitialImageFailure("prepare", "unconfirmed", nil, err)
 	}
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		return basebuild.Result{}, core.ErrInvalidArgument
+		return basebuild.Result{}, recipes.InitialImageFailure("prepare", "missing_deadline", nil, core.ErrInvalidArgument)
 	}
 	// Leave time for the CLI's existing SIGTERM handler to cancel its exact
 	// Packer worker, and for the setup owner to collect the final result.
 	seconds := int64(time.Until(deadline.Add(-initialImageCleanupTimeout)) / time.Second)
 	if seconds < 1 {
-		return basebuild.Result{}, context.DeadlineExceeded
+		return basebuild.Result{}, recipes.InitialImageFailure("prepare", "insufficient_time", nil, context.DeadlineExceeded)
 	}
 	unit := "haco-initial-image-" + operation
 	args := []string{"exec", trustedHostName, "--project", p.project, "--", "/usr/bin/systemd-run",
@@ -103,7 +103,7 @@ func (p *BaseProvider) buildInitialDevelopmentImage(ctx context.Context, operati
 				runCancel()
 				// The private intent remains uncertain if even the result pipe
 				// cannot be collected. Do not exceed the setup cleanup budget.
-				return basebuild.Result{}, errors.Join(ctx.Err(), core.ErrRecoveryRequired)
+				return basebuild.Result{}, recipes.InitialImageFailure("cleanup", "unconfirmed", nil, ctx.Err())
 			case <-ticker.C:
 				if err := p.stopInitialDevelopmentImage(cleanup, unit, operation, expectedHost); err != nil {
 					if !errors.Is(err, core.ErrNotFound) {
@@ -112,7 +112,7 @@ func (p *BaseProvider) buildInitialDevelopmentImage(ctx context.Context, operati
 						case completed = <-done:
 							return initialDevelopmentBuildResult(completed.result, errors.Join(completed.err, ctx.Err(), err, core.ErrRecoveryRequired))
 						case <-cleanup.Done():
-							return basebuild.Result{}, errors.Join(ctx.Err(), err, core.ErrRecoveryRequired)
+							return basebuild.Result{}, recipes.InitialImageFailure("cleanup", "ownership", nil, errors.Join(ctx.Err(), err))
 						}
 					}
 				}
@@ -169,13 +169,31 @@ func (p *BaseProvider) stopInitialDevelopmentImage(ctx context.Context, unit, op
 
 func initialDevelopmentBuildResult(output host.Result, runErr error) (basebuild.Result, error) {
 	var result basebuild.Result
+	failure := func(reason string) (basebuild.Result, error) {
+		return basebuild.Result{}, recipes.InitialImageFailure("result", reason, &output, runErr)
+	}
+	if output.StdoutTruncated {
+		return failure("truncated")
+	}
+	if len(output.Stdout) > 64<<10 {
+		return failure("oversized")
+	}
+	if strings.TrimSpace(output.Stdout) == "" {
+		return failure("empty")
+	}
 	decoder := json.NewDecoder(bytes.NewBufferString(output.Stdout))
 	decoder.DisallowUnknownFields()
-	if output.StdoutTruncated || len(output.Stdout) > 64<<10 || decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.Base.Name == "" || result.Execution != nil {
-		return basebuild.Result{}, errors.Join(core.ErrRecoveryRequired, runErr)
+	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF {
+		return failure("malformed")
 	}
-	if runErr != nil || output.ExitCode != 0 {
-		return result, errors.Join(core.ErrRecoveryRequired, runErr)
+	if result.Base.Name == "" || result.Execution != nil {
+		return failure("unexpected")
+	}
+	if output.ExitCode != 0 {
+		return result, recipes.InitialImageFailure("result", "nonzero", &output, runErr)
+	}
+	if runErr != nil {
+		return result, recipes.InitialImageFailure("result", "command_error", &output, runErr)
 	}
 	return result, nil
 }

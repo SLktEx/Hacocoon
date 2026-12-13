@@ -6,6 +6,36 @@
 
 成功・失敗・スキップは試験構成に結び付けて読みます。同じ実行内の一部成功や後続の成功だけで、別の失敗原因が解決したとは判断しません。日々の実行ログを追記するのではなく、判断を変える証拠と未解決事項だけを更新します。
 
+<a id="initial-image-setup-failure"></a>
+## 初期Image準備を通常導入へ組み込んだ候補の失敗
+
+初回SSH候補 `ff256a6120cde8b1162b924f0677d405bf69150b`
+（[#783](https://github.com/SLktEx/Hacocoon/pull/783)、main
+`d79f7219347299da45f9759d69c5b7457bc57464` 上の検証mergeは
+`d3a79ebad5abca38611fd01c3fc3fdbb3feadfb5`）は、**通常のsetupに失敗**しました。
+[Ubuntu installer](https://github.com/SLktEx/Hacocoon/actions/runs/49051986779/job/150882971026)、
+[Incus Coreの利用経路](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971102)、
+[Host coverageの利用経路](https://github.com/SLktEx/Hacocoon/actions/runs/49051986857/job/150882970982)
+で `default_image_build` へ到達後、`recovery_required` となりました。
+取得できたログだけでは、内部のPacker・公開処理の失敗箇所は分かりませんでした。
+
+[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49051986748)は、
+native・component・packageの3件が成功、製品操作8件が同じsetup段階で失敗し、
+証拠集約も失敗して終了しました。更新試験の前提となるv0.62.0の導入は成功しましたが、
+候補への更新が失敗し、その後の保持データ検証には到達していません。
+fresh-default SSHのmarker、previewの実行、初期Imageの所有資源削除の成功は確認できませんでした。
+取得した段階別の時刻から、15分のsetup timeoutとは判定していません。
+
+一方、同じ候補の[必須Packer試験](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971040)
+は380.78秒で成功し、配布OpenSSH/nerdctl/Dockerレシピ、通常CLIのbuild/import、
+非rootのオフラインDockerと保持データからの続行を確認しました。
+Go test workflowの11件も成功しましたが、lintではstaticcheckの2指摘が出ました。
+したがって、レシピ単体とcomponentの成功を通常導入の成功とは扱いません。
+この候補はmainへ統合せず、失敗したworkflowの無条件再実行もしていません。
+後続の診断候補は、検証済みの段階・理由・終了コード・バイト数・切捨て有無だけを残し、
+subprocessの非公開本文は出しません。通常の配布物による経路が実際に成功するまで、
+fresh default-denyの初回SSHは未検証です。
+
 <a id="integrated-practical-acceptance"></a>
 ## mainへ統合したDocker・長時間実行・Windowsの受入
 

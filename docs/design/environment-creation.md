@@ -60,7 +60,11 @@ confirmed canonical cleanup and matching native Image inspection. The preference
 write is atomic and preserves an operator choice made while the build ran.
 A confirmed receipt can be reused after preference persistence fails or the build
 Host is recreated; an unknown, failed, altered or replaced result never rebuilds
-automatically. The receipt contains no child output or credentials.
+automatically. The receipt contains no child output or credentials. Failed
+preparation retains only a fixed diagnostic classification, numeric exit/output
+counts and truncation flags, plus validated build stage/state when available.
+The existing controller setup ERROR reports the same bounded fields; see
+[logging](../reference/logging.md#errors). Observation does not authorize replay.
 
 Cancellation targets only the recorded transient unit in the same owned Host.
 The machine-readable `systemctl show` properties must confirm its load state,

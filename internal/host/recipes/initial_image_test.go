@@ -218,3 +218,60 @@ func TestInitialImageRejectsHostileSavedReceipts(t *testing.T) {
 		})
 	}
 }
+
+func TestInitialImageRetainsOnlyBoundedBuildDiagnosisWithoutReplay(t *testing.T) {
+	f := newInitialImageFixture(t)
+	f.service.Build = func(_ context.Context, _, _ string, image core.BaseName) (basebuild.Result, error) {
+		f.builds++
+		result := basebuild.Result{Base: core.BaseInfo{Name: image}, State: "failed", Stage: "init", Builder: "haco-packer-" + strings.Repeat("c", 32)}
+		output := host.Result{ExitCode: 7, Stdout: "PRIVATE stdout", Stderr: "PRIVATE stderr", StdoutBytes: 512, StderrBytes: 8192, StderrTruncated: true}
+		return result, InitialImageFailure("result", "nonzero", &output, errors.New("PRIVATE backend error"))
+	}
+	_, err := f.service.Prepare(context.Background())
+	d, ok := InitialImageFailureDetails(err)
+	if !ok || d.Phase != "result" || d.Reason != "nonzero" || d.BuildStage != "init" || d.BuildState != "failed" || d.ExitCode != 7 || d.StdoutBytes != 512 || d.StderrBytes != 8192 || !d.StderrTruncated {
+		t.Fatal("typed build diagnosis lost", d, err)
+	}
+	path := filepath.Join(f.service.Root, "result.json")
+	before, readErr := os.ReadFile(path)
+	var record initialImageRecord
+	if readErr != nil || json.Unmarshal(before, &record) != nil || !record.valid() || record.Diagnostic == nil || *record.Diagnostic != d || record.Stage != "init" || record.Execution != (host.Result{ExitCode: -1}) || strings.Contains(string(before), "PRIVATE") || strings.Contains(err.Error(), "PRIVATE") {
+		t.Fatal("private output or invalid receipt", readErr)
+	}
+	_, err = f.service.Prepare(context.Background())
+	d, ok = InitialImageFailureDetails(err)
+	after, readErr := os.ReadFile(path)
+	if !ok || d.Phase != "receipt" || d.Reason != "retained" || f.builds != 1 || readErr != nil || string(after) != string(before) {
+		t.Fatal("diagnosis allowed replay or altered retained evidence", d, f.builds, readErr)
+	}
+}
+
+func TestInitialImageDiagnosticRejectsUnboundedVocabularyAndMetadata(t *testing.T) {
+	for _, scenario := range []string{"phase", "reason", "exit", "bytes", "build-stage", "build-state"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := InitialImageDiagnostic{Phase: "result", Reason: "nonzero", ExitCode: 1}
+			switch scenario {
+			case "phase":
+				d.Phase = "PRIVATE"
+			case "reason":
+				d.Reason = "PRIVATE"
+			case "exit":
+				d.ExitCode = 256
+			case "bytes":
+				d.StdoutBytes = -1
+			case "build-stage":
+				d.BuildStage = "PRIVATE"
+			case "build-state":
+				d.BuildState = "PRIVATE"
+			}
+			if d.Valid() {
+				t.Fatal("untrusted diagnostic accepted", scenario)
+			}
+		})
+	}
+	err := InitialImageFailure("PRIVATE", "PRIVATE", &host.Result{Stderr: "PRIVATE", ExitCode: 999}, errors.New("PRIVATE"))
+	d, ok := InitialImageFailureDetails(err)
+	if !ok || d != (InitialImageDiagnostic{Phase: "unknown", Reason: "unknown", ExitCode: -1}) || strings.Contains(err.Error(), "PRIVATE") {
+		t.Fatal("invalid diagnostic entered error boundary", d, err)
+	}
+}

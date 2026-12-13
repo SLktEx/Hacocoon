@@ -14,6 +14,7 @@ import (
 	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
 	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/host"
+	"github.com/SLktEx/Hacocoon/internal/host/recipes"
 )
 
 const initialImageTestHost = "12345678-1234-1234-1234-123456789abc"
@@ -231,9 +232,10 @@ func TestInitialDevelopmentStopRefusesForeignOrMalformedOwnership(t *testing.T) 
 				return result, nil
 			})
 			unit, expectedHost := "haco-initial-image-"+initialImageTestOperation, initialImageTestHost
-			if scenario == "identity" {
+			switch scenario {
+			case "identity":
 				expectedHost = "87654321-4321-4321-4321-abcdef123456"
-			} else if scenario == "unit" {
+			case "unit":
 				unit = "foreign.service"
 			}
 			if err := provider.stopInitialDevelopmentImage(context.Background(), unit, initialImageTestOperation, expectedHost); err == nil || errors.Is(err, core.ErrNotFound) || stops != 0 || strings.Contains(err.Error(), "private backend output") {
@@ -244,21 +246,35 @@ func TestInitialDevelopmentStopRefusesForeignOrMalformedOwnership(t *testing.T) 
 }
 
 func TestInitialDevelopmentResultRejectsUnconfirmedAndPrivateOutput(t *testing.T) {
-	for _, scenario := range []string{"valid", "exit", "run-error", "invalid-json", "null", "empty", "extra-json", "unknown-field", "truncated", "oversized", "private-output"} {
+	reasons := map[string]string{
+		"exit": "nonzero", "run-error": "canceled", "command-error": "command_error", "timeout": "timeout",
+		"invalid-json": "malformed", "null": "unexpected", "empty": "unexpected", "no-output": "empty",
+		"extra-json": "malformed", "unknown-field": "malformed", "truncated": "truncated",
+		"oversized": "oversized", "private-output": "unexpected",
+	}
+	for _, scenario := range []string{"valid", "exit", "run-error", "command-error", "timeout", "invalid-json", "null", "empty", "no-output", "extra-json", "unknown-field", "truncated", "oversized", "private-output"} {
 		t.Run(scenario, func(t *testing.T) {
 			output := initialDevelopmentOutput()
+			output.Stderr, output.StderrBytes, output.StderrTruncated = "SECRET stderr", 9000, true
 			var runErr error
 			switch scenario {
 			case "exit":
 				output.ExitCode = 1
 			case "run-error":
 				runErr = context.Canceled
+			case "command-error":
+				runErr = errors.New("SECRET backend error")
+			case "timeout":
+				runErr = context.DeadlineExceeded
 			case "invalid-json":
 				output.Stdout = "SECRET\n"
 			case "null":
 				output.Stdout = "null"
 			case "empty":
 				output.Stdout = "{}"
+			case "no-output":
+				output.Stdout = ""
+				output.ExitCode = 203
 			case "extra-json":
 				output.Stdout += "{}"
 			case "unknown-field":
@@ -277,6 +293,12 @@ func TestInitialDevelopmentResultRejectsUnconfirmedAndPrivateOutput(t *testing.T
 				}
 			} else if !errors.Is(err, core.ErrRecoveryRequired) || strings.Contains(err.Error(), "SECRET") || result.Execution != nil {
 				t.Fatal("unconfirmed or private result accepted", result, err)
+			}
+			if scenario != "valid" {
+				d, ok := recipes.InitialImageFailureDetails(err)
+				if !ok || d.Phase != "result" || d.Reason != reasons[scenario] || d.ExitCode != output.ExitCode || d.StdoutBytes != int64(len(output.Stdout)) || d.StderrBytes != 9000 || d.StdoutTruncated != output.StdoutTruncated || !d.StderrTruncated {
+					t.Fatal("missing bounded result diagnosis", d, ok)
+				}
 			}
 		})
 	}

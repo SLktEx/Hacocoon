@@ -51,7 +51,11 @@ controller rootの`initial-image/`配下にある非公開receiptへHost実体�
 native Image検査の一致を確認した場合だけ受理します。既定値の書込みは原子的で、
 build中に利用者が選んだ設定を保持します。公開を確認したreceiptは設定保存失敗後や
 build用Hostの再作成後も再利用できます。不明・失敗・改変・置換された結果から自動で
-再buildしません。receiptに子プロセスの出力や認証情報は含めません。
+再buildしません。receiptに子プロセスの出力や認証情報は含めません。準備失敗時は固定の
+診断分類、数値の終了コード・出力量、打切りの真偽値、および検証できたビルド段階・状態
+だけを保持します。既存のコントローラーによるセットアップ ERROR も同じ限定した項目を
+記録します。[ログ仕様](../reference/logging.ja.md#hostコマンドエラー時間)を参照してください。
+観測の追加は再実行の許可にはなりません。
 
 取消は同じ所有Host内の、記録済みtransient unitだけを対象にします。
 `systemctl show`の機械可読なload state・description・transient identityを確認してから

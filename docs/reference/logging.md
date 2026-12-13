@@ -103,7 +103,7 @@ Never add a raw command-line log alongside the sanitized form. Arguments that ma
 ## Errors
 
 Initial default-Image setup reports the fixed stages `default_image_read`,
-`default_image_project`, `default_image_resolve`, `default_image_copy` and
+`default_image_project`, `default_image_resolve`, `default_image_copy`, `default_image_build` and
 `default_image_write` through the existing setup progress stream and controller
 logger. They distinguish preference reading, project reconciliation, Image
 resolution/copy and preference persistence. An existing default skips acquisition
@@ -113,6 +113,18 @@ or catalog values. The controller remains the sole setup ERROR owner. Observatio
 preserves operation order, cancellation handling and error causes, without retry,
 repair or cleanup. These stages do not identify the cause of earlier failures
 whose substep evidence was not retained.
+
+For a failed initial Image build, that same owning ERROR includes the allowlisted
+`initial_image_phase` and `initial_image_reason`, numeric `exit_code` (-1 when
+unobserved), `stdout_bytes`/`stderr_bytes` and truncation booleans. Phases distinguish
+receipt handling, preparation, build, result validation, publication and cleanup;
+reasons distinguish missing/malformed/truncated output, nonzero exit, cancellation
+and unconfirmed state. A validated typed build result may add fixed `build_stage`
+and `build_state`. The private initialization receipt retains this same diagnostic
+projection. It contains no output bodies, raw errors, arguments or environments,
+and grants no retry or recovery authority. Existing CI failure diagnostics may
+project these validated fields before fixture cleanup; they preserve the original
+failure and never expose the full receipt or arbitrary child output.
 
 The Windows tunnel's owned companion reports process failures once with
 `operation=windows_tunnel_companion`, fixed `stage` (pipe/start/prepare/wait),
