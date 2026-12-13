@@ -74,6 +74,15 @@ func (m workspaceStorageObserver) payloadBytes() int64 {
 	return m.fileBytes
 }
 
+func (m workspaceStorageObserver) payloadWriteTimeout() time.Duration {
+	if m.payloadBytes() == 10<<30 {
+		// The selected large write can use the existing two-minute parent budget.
+		// Admission, lifecycle locks and ownership checks still consume that budget.
+		return 2 * time.Minute
+	}
+	return time.Minute
+}
+
 // Linux statfs exposes blocks available without the privileged reserve. Use
 // fragment units, as in statvfs(3), and refuse unknown or inconsistent counters.
 func workspaceMeasurementAvailable(fs unix.Statfs_t) (uint64, error) {
@@ -139,12 +148,17 @@ func (m workspaceStorageObserver) writePayload(area workspaceStorageArea, name s
 		m.t.Fatal("unexpected Workspace measurement payload")
 	}
 	m.admitPayloadWrite(name)
-	m.guest(area, `if [ "$2" = base ]; then test ! -e "$1"; mkdir -- "$1"; fi; test ! -e "$1/$2"; dd if=/dev/urandom of="$1/$2" bs=1048576 count="$3" status=none conv=fsync`, name, strconv.FormatInt(m.payloadBytes()>>20, 10))
+	m.guestWithTimeout(area, m.payloadWriteTimeout(), `if [ "$2" = base ]; then test ! -e "$1"; mkdir -- "$1"; fi; test ! -e "$1/$2"; dd if=/dev/urandom of="$1/$2" bs=1048576 count="$3" status=none conv=fsync`, name, strconv.FormatInt(m.payloadBytes()>>20, 10))
 }
 
 func (m workspaceStorageObserver) command(name string, args ...string) string {
 	m.t.Helper()
-	ctx, cancel := context.WithTimeout(m.ctx, time.Minute)
+	return m.commandWithTimeout(time.Minute, name, args...)
+}
+
+func (m workspaceStorageObserver) commandWithTimeout(timeout time.Duration, name string, args ...string) string {
+	m.t.Helper()
+	ctx, cancel := context.WithTimeout(m.ctx, timeout)
 	defer cancel()
 	out, runErr := m.runtime.runner.Run(ctx, name, args...)
 	text, err := storageMeasurementOutput(name, out, runErr)
@@ -320,6 +334,11 @@ func (m workspaceStorageObserver) path(area workspaceStorageArea, wanted int) (s
 // observation. Recheck the full native ownership immediately around each exec.
 func (m workspaceStorageObserver) guest(area workspaceStorageArea, script string, args ...string) {
 	m.t.Helper()
+	m.guestWithTimeout(area, time.Minute, script, args...)
+}
+
+func (m workspaceStorageObserver) guestWithTimeout(area workspaceStorageArea, timeout time.Duration, script string, args ...string) {
+	m.t.Helper()
 	ctx, cancel := context.WithTimeout(m.ctx, 2*time.Minute)
 	defer cancel()
 	m.ctx = ctx
@@ -338,7 +357,7 @@ func (m workspaceStorageObserver) guest(area workspaceStorageArea, script string
 	defer release()
 	m.path(area, 103)
 	command := []string{"exec", "haco-" + area.env.Name, "--project", m.runtime.project, "--", "/bin/sh", "-eu", "-c", script, "--", "/workspace/one/" + workspaceMeasurementDirectory}
-	m.command("incus", append(command, args...)...)
+	m.commandWithTimeout(timeout, "incus", append(command, args...)...)
 	m.path(area, 103)
 }
 
