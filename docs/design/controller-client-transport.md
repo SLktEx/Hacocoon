@@ -363,8 +363,12 @@ The check requires the full requested duration, exact output and guest exit 7,
 then verifies the retained Environment before the normal cancellation and cleanup
 checks. Use 1800 or 3600 for longer observations; 0 (the default) skips this
 optional check. The shared `tools/ci-incus-storage-cli.sh test [SECONDS]` entry
-defaults to 300 seconds. Only the `incus-storage-cli` job selects 900 seconds,
-within its unchanged 25-minute job limit; the six other users retain 300 seconds.
+defaults to 300 seconds. The `incus-storage-cli` job retains 900 seconds and its
+25-minute job limit. The independent `incus-snapshots` and `incus-host-tooling`
+jobs select 1800 and 3600 seconds respectively, within their existing 65-minute
+and 110-minute limits. The four other users retain 300 seconds. Each job uses
+its own disposable runner and the same owned Environment fixture; none of these
+longer checks runs concurrently with another check inside that Environment.
 Cancellation and cleanup checks and their limits are unchanged. A configured
 duration does not establish acceptance; see the
 [recorded native result](../status/acceptance-evidence.md#persistent-exec-duration).
