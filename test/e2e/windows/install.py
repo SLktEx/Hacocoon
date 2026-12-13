@@ -9,6 +9,7 @@ never prepare, repair, restart, remount, attach, detach, create, or delete state
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import ctypes
 import os
@@ -17,6 +18,7 @@ import secrets
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -127,6 +129,44 @@ def decode_process_output(data: bytes) -> str:
     if data.startswith(b"\xff\xfe") or b"\x00" in data[:80]:
         return data.decode("utf-16-le", errors="replace").lstrip("\ufeff")
     return data.decode("utf-8", errors="replace")
+
+
+def observe_failed_initial_image() -> None:
+    """Observe the fresh fixture only after WSL reports it as running."""
+    result = {"operation": "initial_image_receipt", "state": "unavailable"}
+    try:
+        with tempfile.TemporaryFile() as output:
+            running = subprocess.run(["wsl.exe", "--list", "--running", "--quiet"],
+                                     stdout=output, stderr=subprocess.DEVNULL, timeout=10)
+            output.seek(0)
+            names = output.read(8193)
+        if (running.returncode == 0 and len(names) <= 8192
+                and INSTANCE.casefold() in {name.strip().casefold() for name in decode_process_output(names).splitlines()}):
+            helper = Path(__file__).resolve().parents[3] / "tools" / "ci_diagnostics.py"
+            spec = importlib.util.spec_from_file_location("initial_image_diagnostics", helper)
+            diagnostics = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(diagnostics)
+            # The fixture already refused an existing distribution before the
+            # install attempt. The running check is a point-in-time observation;
+            # no login/setup retry or explicit start/stop command is used.
+            with tempfile.TemporaryFile() as output:
+                observed = subprocess.run(
+                    ["wsl.exe", "-d", INSTANCE, "-u", "root", "--exec", "python3", "-I", "-",
+                     "--initial-image-result", "/var/lib/hacocoon/initial-image/result.json", "--packer-result"],
+                    input=helper.read_bytes(), stdout=subprocess.DEVNULL, stderr=output, timeout=60,
+                )
+                output.seek(0)
+                projected = output.read(8193)
+            if observed.returncode == 0:
+                result = diagnostics.parse_initial_image_projection(projected)
+    except Exception:
+        # Never print an exception or captured child text, or replace the
+        # product failure merely because its optional observer is unavailable.
+        pass
+    try:
+        print(json.dumps(result, sort_keys=True), file=sys.stderr, flush=True)
+    except Exception:
+        pass
 
 
 @dataclass
@@ -508,7 +548,14 @@ def assert_boot_guard_transition(previous: dict, current: dict, old_digest: str,
 
 
 def run_user_journey(package_root: Path, *, use_cached_wsl_image: bool, fresh_only: bool = False) -> None:
-    run_phase("initial-install", run_bat, package_root, use_cached_wsl_image=use_cached_wsl_image)
+    try:
+        run_phase("initial-install", run_bat, package_root, use_cached_wsl_image=use_cached_wsl_image)
+    except Exception:
+        try:
+            observe_failed_initial_image()
+        except Exception:
+            pass
+        raise
     run_phase("installed-host-assertions", assert_host)
     run_phase("initial-host-entry", host_session, create=True)
     if fresh_only:

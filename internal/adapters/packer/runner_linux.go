@@ -19,6 +19,7 @@ import (
 	"time"
 
 	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
+	"github.com/SLktEx/Hacocoon/internal/controller/transport"
 	"github.com/SLktEx/Hacocoon/internal/core"
 )
 
@@ -123,6 +124,9 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	}
 	record["state"] = "import-pending"
 	record["import_builder"] = "build-" + id
+	// Record only fixed diagnostics at existing persistence boundaries. A
+	// validation refusal must not acquire a new write or cleanup side effect.
+	record["import_step"] = "request"
 	if e = saveReceipt(directory, record); e != nil {
 		return result, core.ErrRecoveryRequired
 	}
@@ -131,6 +135,7 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	// Unknown responses retain both the exact import builder identity and artifact.
 	if importErr != nil || imported.State != "ready" || imported.Base.Name != name || imported.Base.Revision == "" {
 		record["state"] = "recovery-required"
+		record["import_error"] = importFailureReason(importErr)
 		persistErr := saveReceipt(directory, record)
 		if imported.Base.Name == name {
 			result.Base = imported.Base
@@ -139,6 +144,7 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	}
 	result.Base = imported.Base
 	record["state"] = "imported"
+	record["import_step"] = "cleanup"
 	if e = saveReceipt(directory, record); e != nil {
 		return result, core.ErrRecoveryRequired
 	}
@@ -160,6 +166,36 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	}
 	imported.Stage = ""
 	return imported, nil
+}
+
+// The public controller already supplies fixed status codes. Preserve only a
+// known category in the private receipt; never its arbitrary Message or Error.
+func importFailureReason(err error) string {
+	var status *control.StatusError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.As(err, &status):
+		switch status.Code {
+		case "invalid_argument", "not_found", "already_exists", "unsupported", "unavailable", "denied", "busy", "incompatible_state", "recovery_required", "internal":
+			return status.Code
+		}
+	case errors.Is(err, control.ErrProtocol):
+		return "protocol"
+	case errors.Is(err, control.ErrUnavailable), errors.Is(err, core.ErrRuntimeUnavailable), errors.Is(err, core.ErrStorageUnavailable):
+		return "unavailable"
+	case errors.Is(err, core.ErrUnsupported):
+		return "unsupported"
+	case errors.Is(err, core.ErrInvalidArgument):
+		return "invalid_argument"
+	case errors.Is(err, os.ErrPermission):
+		return "permission"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "incomplete_stream"
+	}
+	return "unconfirmed"
 }
 
 func readReceipt(directory string) (map[string]any, error) {

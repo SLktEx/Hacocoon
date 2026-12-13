@@ -172,6 +172,7 @@ jobs:
         shell: bash
         continue-on-error: true
         run: |
+          sudo python3 "$GITHUB_WORKSPACE/tools/ci_diagnostics.py" --initial-image-result /var/lib/hacocoon/initial-image/result.json --packer-result || true
           haco --version || true
           haco help || true
           sudo haco doctor || true

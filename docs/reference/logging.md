@@ -126,6 +126,28 @@ and grants no retry or recovery authority. Existing CI failure diagnostics may
 project these validated fields before fixture cleanup; they preserve the original
 failure and never expose the full receipt or arbitrary child output.
 
+After setup failure, the existing CI observer can additionally inspect the one
+Packer receipt named by that private initialization record. It verifies the
+trusted Host role and recorded incarnation before and after reading, and accepts
+only a private, single-link regular receipt in the exact build directory. The
+projection contains fixed receipt/build/import states, a fixed import error
+category, and booleans for a returned revision/builder. Identities, names, paths,
+digests, raw errors and output bodies are omitted. The import request marker is
+durable intent, not proof that the controller received it. Missing or malformed
+observations never authorize replay or establish success.
+
+Incus observations wait at most ten seconds per fixed command. The Windows fresh
+installer failure path first observes the running distribution list, then runs
+the same reader only for its newly owned, already-running distribution, with a
+60-second observation timeout. It performs no login, setup, restart or repair.
+The running-list check is a point-in-time observation, not an atomic WSL
+no-start guarantee if the distribution stops before the read command enters it.
+Command captures use private temporary files and bounded reads; accepted
+documents are at most 8 KiB. These are read/acceptance bounds, not hard limits on
+all temporary capture writes. The original installation failure survives observer
+and output errors. This observer does not copy the controller journal or full
+receipt into public logs.
+
 The Windows tunnel's owned companion reports process failures once with
 `operation=windows_tunnel_companion`, fixed `stage` (pipe/start/prepare/wait),
 fixed `reason` (other/wait_delay/exit/signaled/timeout/canceled/pipe_closed),

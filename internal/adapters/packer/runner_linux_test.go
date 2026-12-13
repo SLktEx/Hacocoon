@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
+	"github.com/SLktEx/Hacocoon/internal/controller/transport"
 	"github.com/SLktEx/Hacocoon/internal/core"
 )
 
@@ -26,7 +27,7 @@ func (f importFunc) ImportBase(ctx context.Context, r io.Reader, req basebuild.I
 }
 
 func TestArtifactImportFailureAndUnknownReplyRetainReceiptWithoutRetry(t *testing.T) {
-	for _, mode := range []string{"ready", "stream", "import", "unknown", "cleanup", "cancel"} {
+	for _, mode := range []string{"ready", "stream", "import", "status", "unknown", "cleanup", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.Mkdir(filepath.Join(dir, "export"), 0700); err != nil {
@@ -66,6 +67,8 @@ func TestArtifactImportFailureAndUnknownReplyRetainReceiptWithoutRetry(t *testin
 					return basebuild.Result{}, io.ErrUnexpectedEOF
 				case "import":
 					return basebuild.Result{State: "failed", Builder: "build-" + id}, core.ErrRuntimeUnavailable
+				case "status":
+					return basebuild.Result{}, &control.StatusError{Code: "unsupported", Message: "private controller text"}
 				case "unknown":
 					return basebuild.Result{State: "publication-unconfirmed", Builder: "build-" + id}, core.ErrRecoveryRequired
 				case "cancel":
@@ -99,6 +102,19 @@ func TestArtifactImportFailureAndUnknownReplyRetainReceiptWithoutRetry(t *testin
 				}
 				if retained["id"] != id || retained["sha256"] != record["sha256"] {
 					t.Fatal("lost identity", retained)
+				}
+				var expectedReason any = map[string]string{"stream": "incomplete_stream", "import": "unavailable", "status": "unsupported", "unknown": "unconfirmed", "cancel": "canceled"}[mode]
+				expectedStep := "request"
+				if mode == "cleanup" {
+					expectedStep = "cleanup"
+					expectedReason = nil
+				}
+				if retained["import_step"] != expectedStep || retained["import_error"] != expectedReason {
+					t.Fatal("lost fixed import diagnostic", retained)
+				}
+				contents, readErr := os.ReadFile(filepath.Join(dir, "receipt.json"))
+				if readErr != nil || strings.Contains(string(contents), "private controller text") {
+					t.Fatal("private error entered receipt", readErr)
 				}
 				if _, err := os.Stat(filepath.Join(dir, "export", "image.tar")); err != nil {
 					t.Fatal("uncertain artifact removed", err)
@@ -241,7 +257,41 @@ func TestArtifactTransportRefusesUnownedOrChangedFiles(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(directory, "receipt.json")); err != nil {
 				t.Fatal("lost diagnostic receipt", err)
 			}
+			retained, readErr := readReceipt(directory)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if retained["import_step"] != nil || retained["import_error"] != nil {
+				t.Fatal("diagnosis changed a receipt after validation failed", retained)
+			}
 		})
+	}
+}
+
+func TestImportFailureReasonKeepsOnlyFixedCategories(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{nil, "unconfirmed"},
+		{errors.New("private unknown cause"), "unconfirmed"},
+		{&control.StatusError{Code: "private-code", Message: "private controller text"}, "unconfirmed"},
+		{&control.StatusError{Code: "unsupported", Message: "private controller text"}, "unsupported"},
+		{errors.Join(&control.StatusError{Code: "internal"}, context.Canceled), "canceled"},
+		{errors.Join(core.ErrRecoveryRequired, context.DeadlineExceeded), "timeout"},
+		{control.ErrProtocol, "protocol"}, {control.ErrUnavailable, "unavailable"},
+		{core.ErrRuntimeUnavailable, "unavailable"}, {core.ErrStorageUnavailable, "unavailable"},
+		{core.ErrUnsupported, "unsupported"}, {core.ErrInvalidArgument, "invalid_argument"},
+		{os.ErrPermission, "permission"}, {io.EOF, "incomplete_stream"}, {io.ErrUnexpectedEOF, "incomplete_stream"},
+	} {
+		if got := importFailureReason(tc.err); got != tc.want {
+			t.Errorf("category = %q, want %q", got, tc.want)
+		}
+	}
+	for _, code := range []string{"invalid_argument", "not_found", "already_exists", "unsupported", "unavailable", "denied", "busy", "incompatible_state", "recovery_required", "internal"} {
+		if got := importFailureReason(&control.StatusError{Code: code, Message: "private"}); got != code {
+			t.Errorf("fixed status category = %q, want %q", got, code)
+		}
 	}
 }
 

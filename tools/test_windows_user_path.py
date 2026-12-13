@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Component regressions for read-only Windows user-path assertions."""
 import importlib.util
-from contextlib import contextmanager, ExitStack, redirect_stdout
+from contextlib import contextmanager, ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import queue
@@ -461,6 +461,65 @@ class JourneyModeTest(unittest.TestCase):
         with patch.object(gate, "run_phase", side_effect=record):
             gate.run_user_journey(Path("package"), use_cached_wsl_image=True, fresh_only=True)
         self.assertEqual(phases, ["initial-install", "installed-host-assertions", "initial-host-entry"])
+
+    def test_initial_failure_is_preserved_without_retry_or_host_assertions(self):
+        primary = RuntimeError("original installer failure")
+        for observer_error in (None, OSError("private observer failure")):
+            with patch.object(gate, "run_phase", side_effect=primary) as phase, \
+                    patch.object(gate, "observe_failed_initial_image", side_effect=observer_error) as observe:
+                with self.assertRaises(RuntimeError) as raised:
+                    gate.run_user_journey(Path("package"), use_cached_wsl_image=True)
+                self.assertIs(raised.exception, primary)
+                self.assertEqual(phase.call_count, 1)
+                self.assertEqual(phase.call_args.args[0], "initial-install")
+                observe.assert_called_once_with()
+
+    def test_existing_distribution_refusal_never_runs_failure_observer(self):
+        with patch.object(gate, "os", SimpleNamespace(name="nt")), \
+                patch.object(gate, "inherited_child_environment"), \
+                patch.object(gate, "observe", return_value="Hacocoon"), \
+                patch.object(gate, "observe_failed_initial_image") as diagnostics:
+            with self.assertRaisesRegex(RuntimeError, "refuses an existing"):
+                gate.main([])
+            diagnostics.assert_not_called()
+
+
+class InitialImageFailureObservationTest(unittest.TestCase):
+    def test_only_running_owned_fresh_fixture_is_observed_and_public_output_is_revalidated(self):
+        fixed = {"operation": "initial_image_receipt", "state": "observed", "receipt_state": "failed",
+                 "build_stage": "import", "builder_present": True, "packer": {"state": "unavailable"}}
+        for mode, expected in (("valid", "observed"), ("stopped", "unavailable"), ("private", "invalid"),
+                               ("oversized", "invalid"), ("list_failed", "unavailable"),
+                               ("nonzero", "unavailable"), ("timeout", "unavailable")):
+            calls = []
+            def run(args, **kwargs):
+                calls.append(args)
+                if len(calls) == 1:
+                    self.assertEqual(args, ["wsl.exe", "--list", "--running", "--quiet"])
+                    self.assertEqual(kwargs["timeout"], 10)
+                    kwargs["stdout"].write(("Other" if mode == "stopped" else "Hacocoon").encode("utf-16-le"))
+                else:
+                    self.assertEqual(args, ["wsl.exe", "-d", "Hacocoon", "-u", "root", "--exec", "python3", "-I", "-",
+                                           "--initial-image-result", "/var/lib/hacocoon/initial-image/result.json", "--packer-result"])
+                    self.assertEqual(kwargs["timeout"], 60)
+                    self.assertEqual(kwargs["input"], (Path(__file__).parent / "ci_diagnostics.py").read_bytes())
+                    if mode == "timeout":
+                        raise gate.subprocess.TimeoutExpired(args, 60, stderr=b"private")
+                    output = b"private child output" if mode == "private" else json.dumps(fixed).encode()
+                    kwargs["stderr"].write(b" " * 8193 if mode == "oversized" else output)
+                failed = mode == "list_failed" or mode == "nonzero" and len(calls) == 2
+                return gate.subprocess.CompletedProcess(args, 1 if failed else 0)
+            output = io.StringIO()
+            with self.subTest(mode=mode), patch.object(gate.subprocess, "run", side_effect=run), redirect_stderr(output):
+                gate.observe_failed_initial_image()
+                self.assertEqual(json.loads(output.getvalue())["state"], expected)
+                self.assertNotIn("private", output.getvalue())
+                self.assertEqual(len(calls), 1 if mode in ("stopped", "list_failed") else 2)
+
+    def test_observer_output_error_does_not_escape(self):
+        with patch.object(gate.subprocess, "run", side_effect=OSError("private")), \
+                patch("builtins.print", side_effect=OSError("closed output")):
+            gate.observe_failed_initial_image()
 
 
 class InstallerCommandTest(unittest.TestCase):

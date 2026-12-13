@@ -95,6 +95,16 @@ completed import loses its reply and removes its temporary Env. This is diagnost
 metadata; deletion still requires the existing fingerprint and immutable build-instance identity. `--json` reports state and retained identity.
 No source, subprocess output or credentials enter controller logs.
 
+Existing import receipt writes also retain the fixed `import_step`: `request`
+before calling the importer and `cleanup` after a validated ready reply. A failed
+or unconfirmed importer reply adds `import_error`, classified only from known
+typed errors/status codes; arbitrary error messages remain excluded. These fields
+add no persistence after validation refusal and no extra import or cleanup call.
+A request marker denotes intent, not controller acceptance. A missing field is
+unobserved, and an imported receipt does not prove transport cleanup completed.
+The bounded CI projection and its read-only ownership checks are defined in
+[logging](../reference/logging.md#errors).
+
 Invalid HCL, initialization/plugin/provisioner failure, cancellation, export
 failure or nested cleanup failure never starts import. Unknown mutation results
 retain the receipt and resources as recovery-required. Interrupted upload or an

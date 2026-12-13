@@ -70,7 +70,7 @@ run_host_setup() {
   fi
   # Keep the original failure, and observe only fixed receipt fields before
   # cleanup removes this journey's private state. Never print private output.
-  python3 tools/ci_diagnostics.py --initial-image-result "$HACO_ROOT/initial-image/result.json" || \
+  python3 tools/ci_diagnostics.py --initial-image-result "$HACO_ROOT/initial-image/result.json" --packer-result || \
     printf '%s\n' '{"operation":"initial_image_receipt","state":"unavailable"}' >&2
   return "$setup_exit"
 }

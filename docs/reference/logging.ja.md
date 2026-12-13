@@ -108,6 +108,22 @@ HTTP header全体、プロセス環境全体、任意設定object、要求・応
 権限を与えません。既存 CI の失敗診断は、試験環境の後始末前にこれらの検証済み項目だけを
 取り出せます。元の失敗を保ち、receipt 全文や任意の子プロセス出力は公開しません。
 
+setup 失敗後、既存の CI 診断は初期化記録が指す Packer receipt 一件だけを追加確認できます。
+読取の前後で trusted Host の役割と記録済みの個体識別を照合し、正確なビルドディレクトリ内の
+非公開・単一リンクの通常ファイルだけを受理します。出力するのは固定の記録状態・ビルド段階・
+import 段階、固定の import エラー分類、返却 revision と builder の有無だけです。
+識別子、名前、パス、digest、生のエラー、出力本文は含めません。import の request 記録は
+永続化した実行意図であり、controller の受理を証明しません。欠落・不正な観測から再実行や
+成功を認めません。
+
+固定の Incus 観測コマンドは一件につき最大十秒待ちます。Windows の新規導入失敗では、
+まず実行中の配布環境一覧を確認し、この試験で新規作成した実行中の環境に限って同じ reader を
+最大六十秒で実行します。ログイン、setup、再起動、修復は行いません。一覧は確認時点の状態であり、
+読取コマンドの入場までに停止した WSL を原子的に起動禁止にする保証ではありません。コマンド出力は非公開の
+一時ファイルへ取得し、読取と受理を制限します。受理する文書は最大 8 KiB であり、一時ファイルへの
+全書込量に対する上限ではありません。診断や表示の失敗でも元の導入失敗を保ちます。
+この診断は controller の journal や receipt 全文を公開ログへコピーしません。
+
 Windows転送の子プロセス失敗は、`operation=windows_tunnel_companion`、固定の
 `stage`（pipe/start/prepare/wait）、`reason`（other/wait_delay/exit/signaled/timeout/canceled/pipe_closed）、
 `context_state`（active/timeout/canceled）と`duration_ms`で一度だけ記録します。

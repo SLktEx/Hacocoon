@@ -8,8 +8,7 @@ import re
 import stat
 import subprocess
 import sys
-
-from ci_report import write_report
+import tempfile
 
 SCALAR = re.compile(r"[A-Za-z0-9_. /:+()-]{0,512}\Z")
 
@@ -23,9 +22,211 @@ INITIAL_IMAGE_REASONS = {
 }
 INITIAL_IMAGE_STAGES = {"", "prepare", "fmt", "init", "validate", "project", "build", "export", "import", "cleanup"}
 INITIAL_IMAGE_BUILD_STATES = {"", "ready", "failed", "recovery-required", "cleanup-required", "publication-unconfirmed"}
+PACKER_STATES = {"preparing", "failed", "recovery-required", "artifact-ready", "import-pending", "imported"}
+IMPORT_STEPS = {"request", "cleanup"}
+IMPORT_ERRORS = {"canceled", "timeout", "invalid_argument", "not_found", "already_exists", "unsupported",
+                 "unavailable", "denied", "busy", "incompatible_state", "recovery_required", "internal",
+                 "protocol", "permission", "incomplete_stream", "unconfirmed"}
+
+# Execute only this fixed reader inside the already-owned Host. It opens one
+# recorded operation, validates its private file, and emits no receipt bodies.
+PACKER_RECEIPT_READER = r'''
+import json, os, re, stat, sys
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError()
+        result[key] = value
+    return result
+
+def observe(root, identity, base):
+    invalid = {"state": "invalid"}
+    try:
+        if not re.fullmatch(r"[a-f0-9]{32}", identity) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,62}", base):
+            return invalid
+        directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        parent = os.open(root, directory_flags)
+        try:
+            info = os.fstat(parent)
+            if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                return invalid
+            directory = os.open(identity, directory_flags, dir_fd=parent)
+        finally:
+            os.close(parent)
+        try:
+            info = os.fstat(directory)
+            if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                return invalid
+            fd = os.open("receipt.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=directory)
+        finally:
+            os.close(directory)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o077 or info.st_size > 262144):
+                return invalid
+            raw = stream.read(262145)
+        if len(raw) > 262144:
+            return invalid
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        if (not isinstance(value, dict) or value.get("id") != identity or value.get("base_name") != base
+                or value.get("state") not in {"preparing", "failed", "recovery-required", "artifact-ready", "import-pending", "imported"}
+                or value.get("stage", "") not in {"", "prepare", "fmt", "init", "validate", "project", "build", "export", "import", "cleanup"}):
+            return invalid
+        result = {"state": "observed", "receipt_state": value["state"], "build_stage": value.get("stage", "")}
+        if "import_step" in value:
+            if value["import_step"] not in {"request", "cleanup"}:
+                return invalid
+            result["import_step"] = value["import_step"]
+        if "import_error" in value:
+            if value["import_error"] not in {"canceled", "timeout", "invalid_argument", "not_found", "already_exists", "unsupported", "unavailable", "denied", "busy", "incompatible_state", "recovery_required", "internal", "protocol", "permission", "incomplete_stream", "unconfirmed"}:
+                return invalid
+            result["import_error"] = value["import_error"]
+        if "import_result" in value:
+            imported = value["import_result"]
+            if not isinstance(imported, dict) or imported.get("state", "") not in {"", "ready", "failed", "cleanup-required", "publication-unconfirmed"}:
+                return invalid
+            imported_base = imported.get("base", {})
+            if not isinstance(imported_base, dict) or imported_base.get("name", "") not in {"", base}:
+                return invalid
+            revision, builder = imported_base.get("revision", ""), imported.get("builder", "")
+            if (not isinstance(revision, str) or revision and not re.fullmatch(r"sha256:[a-f0-9]{64}", revision)
+                    or builder not in {"", "build-" + identity}):
+                return invalid
+            result.update(import_result_state=imported.get("state", ""), revision_present=bool(revision), builder_present=bool(builder))
+        return result
+    except FileNotFoundError:
+        return {"state": "missing"}
+    except OSError:
+        return {"state": "unavailable"}
+    except (ValueError, TypeError, RecursionError):
+        return invalid
+
+if __name__ == "__main__":
+    print(json.dumps(observe("/var/lib/hacocoon-packer/builds", sys.argv[1], sys.argv[2]), sort_keys=True))
+'''
 
 
-def initial_image_result(path):
+def packer_projection(result):
+    """Validate a bounded observation again at the receiving boundary."""
+    invalid = {"state": "invalid"}
+    try:
+        if not isinstance(result, dict):
+            return invalid
+        if result.get("state") in {"missing", "unavailable", "invalid", "not_recorded", "ownership_unconfirmed"} and set(result) == {"state"}:
+            return result
+        required = {"state", "receipt_state", "build_stage"}
+        optional = {"import_step", "import_error", "import_result_state", "revision_present", "builder_present"}
+        if (result.get("state") != "observed" or not required <= set(result) or not set(result) <= required | optional
+                or result["receipt_state"] not in PACKER_STATES or result["build_stage"] not in INITIAL_IMAGE_STAGES
+                or result.get("import_step", "request") not in IMPORT_STEPS
+                or result.get("import_error", "unconfirmed") not in IMPORT_ERRORS
+                or result.get("import_result_state", "") not in INITIAL_IMAGE_BUILD_STATES - {"recovery-required"}
+                or any(key in result and type(result[key]) is not bool for key in ("revision_present", "builder_present"))):
+            return invalid
+        return result
+    except TypeError:
+        return invalid
+
+
+def initial_image_projection(result):
+    """Accept only fixed public fields, including observations returned via WSL."""
+    invalid = {"operation": "initial_image_receipt", "state": "invalid"}
+    try:
+        if not isinstance(result, dict) or result.get("operation") != "initial_image_receipt":
+            return invalid
+        if result.get("state") in {"missing", "unavailable", "invalid"} and set(result) == {"operation", "state"}:
+            return result
+        required = {"operation", "state", "receipt_state", "build_stage", "builder_present"}
+        if (result.get("state") != "observed" or not required <= set(result)
+                or not set(result) <= required | {"diagnostic", "packer"}
+                or result["receipt_state"] not in {"running", "failed", "succeeded"}
+                or result["build_stage"] not in INITIAL_IMAGE_STAGES or type(result["builder_present"]) is not bool):
+            return invalid
+        if "diagnostic" in result:
+            diagnostic = result["diagnostic"]
+            fields = {"phase", "reason", "exit_code", "stdout_bytes", "stderr_bytes", "stdout_truncated", "stderr_truncated"}
+            if (not isinstance(diagnostic, dict) or not fields <= set(diagnostic)
+                    or not set(diagnostic) <= fields | {"build_stage", "build_state"}
+                    or diagnostic["phase"] not in INITIAL_IMAGE_PHASES or diagnostic["reason"] not in INITIAL_IMAGE_REASONS
+                    or diagnostic.get("build_stage", "") not in INITIAL_IMAGE_STAGES
+                    or diagnostic.get("build_state", "") not in INITIAL_IMAGE_BUILD_STATES):
+                return invalid
+            for key, lower, upper in (("exit_code", -1, 255), ("stdout_bytes", 0, (1 << 63) - 1), ("stderr_bytes", 0, (1 << 63) - 1)):
+                if type(diagnostic[key]) is not int or not lower <= diagnostic[key] <= upper:
+                    return invalid
+            if any(type(diagnostic[key]) is not bool for key in ("stdout_truncated", "stderr_truncated")):
+                return invalid
+        if "packer" in result:
+            result = dict(result, packer=packer_projection(result["packer"]))
+        return result
+    except TypeError:
+        return invalid
+
+
+def parse_initial_image_projection(raw):
+    """The Windows observer accepts a single bounded document, never raw text."""
+    invalid = {"operation": "initial_image_receipt", "state": "invalid"}
+    def unique(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError()
+            value[key] = item
+        return value
+    try:
+        if len(raw) > 8192:
+            return invalid
+        return initial_image_projection(json.loads(raw.decode("utf-8"), object_pairs_hook=unique))
+    except (ValueError, TypeError, RecursionError):
+        return invalid
+
+
+def packer_result(value):
+    """Observe only the exact recorded builder in the same Host incarnation."""
+    unavailable = {"state": "unavailable"}
+    invalid = {"state": "invalid"}
+    builder, instance, operation = value.get("builder", ""), value.get("instance", ""), value.get("operation", "")
+    base = value.get("base", {})
+    if not isinstance(builder, str) or not re.fullmatch(r"haco-packer-[a-f0-9]{32}", builder):
+        return {"state": "not_recorded"}
+    if (not isinstance(instance, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", instance)
+            or not isinstance(operation, str) or not re.fullmatch(r"[a-f0-9]{32}", operation)
+            or not isinstance(base, dict) or base.get("name") != "ubuntu-26.04-openssh-" + operation):
+        return invalid
+
+    def run(args, limit):
+        with tempfile.TemporaryFile() as output:
+            completed = subprocess.run(args, stdout=output, stderr=subprocess.DEVNULL, timeout=10)
+            output.seek(0)
+            raw = output.read(limit + 1)
+        if completed.returncode or len(raw) > limit:
+            raise ValueError()
+        return raw.decode("utf-8").strip()
+
+    def current_host():
+        prefix = ["incus", "config", "get", "haco-host"]
+        role = run(prefix + ["user.hacocoon.role", "--project", "hacocoon"], 128)
+        current = run(prefix + ["volatile.uuid", "--project", "hacocoon"], 128)
+        return role == "trusted-host" and current == instance
+
+    try:
+        if not current_host():
+            return {"state": "ownership_unconfirmed"}
+        raw = run(["incus", "exec", "haco-host", "--project", "hacocoon", "--", "/usr/bin/python3", "-I", "-c",
+                   PACKER_RECEIPT_READER, builder.removeprefix("haco-packer-"), base["name"]], 4096)
+        if not current_host():
+            return {"state": "ownership_unconfirmed"}
+        return packer_projection(json.loads(raw))
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        return unavailable
+    except (ValueError, TypeError, RecursionError):
+        return invalid
+
+
+def initial_image_result(path, *, include_packer=False):
     """Project fixed diagnostics only; this observation grants no recovery authority."""
     unavailable = {"operation": "initial_image_receipt", "state": "unavailable"}
     invalid = {"operation": "initial_image_receipt", "state": "invalid"}
@@ -63,27 +264,11 @@ def initial_image_result(path):
         result = {"operation": "initial_image_receipt", "state": "observed",
                   "receipt_state": value["state"], "build_stage": stage,
                   "builder_present": bool(builder)}
-        if "diagnostic" not in value:
-            return result
-        diagnostic = value["diagnostic"]
-        required = {"phase", "reason", "exit_code", "stdout_bytes", "stderr_bytes",
-                    "stdout_truncated", "stderr_truncated"}
-        optional = {"build_stage", "build_state"}
-        if (not isinstance(diagnostic, dict) or not required <= set(diagnostic)
-                or not set(diagnostic) <= required | optional):
-            return invalid
-        if diagnostic["phase"] not in INITIAL_IMAGE_PHASES or diagnostic["reason"] not in INITIAL_IMAGE_REASONS:
-            return invalid
-        for key, lower, upper in (("exit_code", -1, 255), ("stdout_bytes", 0, (1 << 63) - 1),
-                                  ("stderr_bytes", 0, (1 << 63) - 1)):
-            if type(diagnostic[key]) is not int or not lower <= diagnostic[key] <= upper:
-                return invalid
-        if any(type(diagnostic[key]) is not bool for key in ("stdout_truncated", "stderr_truncated")):
-            return invalid
-        if (diagnostic.get("build_stage", "") not in INITIAL_IMAGE_STAGES
-                or diagnostic.get("build_state", "") not in INITIAL_IMAGE_BUILD_STATES):
-            return invalid
-        result["diagnostic"] = {key: diagnostic[key] for key in sorted(diagnostic)}
+        if "diagnostic" in value:
+            result["diagnostic"] = value["diagnostic"]
+        result = initial_image_projection(result)
+        if include_packer and result["state"] == "observed":
+            result["packer"] = packer_result(value)
         return result
     except FileNotFoundError:
         return {"operation": "initial_image_receipt", "state": "missing"}
@@ -134,10 +319,14 @@ def main():
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
     destination.add_argument("--initial-image-result", type=Path)
+    parser.add_argument("--packer-result", action="store_true")
     args = parser.parse_args()
     if args.initial_image_result is not None:
-        print(json.dumps(initial_image_result(args.initial_image_result), sort_keys=True), file=sys.stderr)
+        print(json.dumps(initial_image_result(args.initial_image_result, include_packer=args.packer_result), sort_keys=True), file=sys.stderr)
         return
+    if args.packer_result:
+        parser.error("--packer-result requires --initial-image-result")
+    from ci_report import write_report
     data = {"schema": 1, "sha": os.environ.get("GITHUB_SHA"),
             "run": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
             "runner_image": {k: os.environ.get(k) for k in ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")}}
