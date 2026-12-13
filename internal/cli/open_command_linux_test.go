@@ -16,9 +16,23 @@ import (
 )
 
 func TestOpenCommandPreparesDirectoryAndReportsCanonicalResult(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		t.Run(map[bool]string{false: "success", true: "failed-open"}[fail], func(t *testing.T) {
-			path := t.TempDir()
+	for _, tc := range []struct {
+		name      string
+		fail      bool
+		pathFirst bool
+		options   []string
+	}{
+		{name: "success"},
+		{name: "failed-open", fail: true},
+		{name: "path-before-options", pathFirst: true},
+		{name: "new-false-after-path", pathFirst: true, options: []string{"--new=false"}},
+		{name: "select-false-after-path", pathFirst: true, options: []string{"--select=false"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "日本語 project")
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
 			ref := workflow.Reference{Name: "task", Workspace: "workspace:managed:owned"}
 			result := workflow.OpenResult{Reference: ref, Created: true, Environment: core.Environment{Name: "dev", RuntimeRef: "owned-runtime", Workspace: core.Workspace{ID: ref.Workspace, Path: "managed:task"}}}
 			requests := workflowCommandServer(t, func(req controlapi.WorkflowRequest) (any, error) {
@@ -32,7 +46,7 @@ func TestOpenCommandPreparesDirectoryAndReportsCanonicalResult(t *testing.T) {
 					if req.Open == nil || req.Open.Reference != ref || req.Open.Base != "sample" || req.Open.OCI != "none" {
 						t.Error("open changed prepared ownership or options", req)
 					}
-					if fail {
+					if tc.fail {
 						return nil, control.NewStatusError("recovery_required", "retained Environment")
 					}
 					return controlapi.WorkflowResponse{Open: &result}, nil
@@ -41,7 +55,14 @@ func TestOpenCommandPreparesDirectoryAndReportsCanonicalResult(t *testing.T) {
 					return nil, control.ErrInvalidArgument
 				}
 			})
-			code, out, diagnostic := captureRun(t, "open", "--client", "none", "--json", "--repo", "one,two", "--name", "task", "--base", "sample", "--oci", "none", path)
+			args := []string{"--client", "none", "--json", "--repo", "one,two", "--name", "task", "--base", "sample", "--oci", "none"}
+			args = append(args, tc.options...)
+			if tc.pathFirst {
+				args = append([]string{path}, args...)
+			} else {
+				args = append(args, path)
+			}
+			code, out, diagnostic := captureRun(t, append([]string{"open"}, args...)...)
 			if len(requests) != 2 {
 				t.Fatal("open skipped or repeated a lifecycle operation", len(requests))
 			}
@@ -49,7 +70,7 @@ func TestOpenCommandPreparesDirectoryAndReportsCanonicalResult(t *testing.T) {
 			if saved.Reference != ref || saved.State != "ready" {
 				t.Fatal("prepared Workspace reference lost", saved)
 			}
-			if fail {
+			if tc.fail {
 				if code != 1 || out != "" || diagnostic == "" {
 					t.Fatal("uncertain open reported success", code, out, diagnostic)
 				}

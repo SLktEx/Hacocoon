@@ -155,7 +155,7 @@ PY
     "$CLI_ROOT/controller.out" \
     "$CLI_ROOT/controller.err"
 
-  python3 tools/test_environment_exec.py "$HACO_BIN" haco/ubuntu-26.04
+  python3 tools/test_environment_exec.py "$HACO_BIN" haco/ubuntu-26.04 --duration-seconds 300
   incus storage show "$POOL" --project "$PROJECT" >/dev/null
   assert_incus_managed_storage
   [[ "$(cat "$WORKSPACE/from-environment.txt")" == "from-environment" ]] || fail "workspace data changed during pool reuse"

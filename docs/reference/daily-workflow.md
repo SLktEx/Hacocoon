@@ -67,9 +67,13 @@ before positional targets. Command-specific `--help` shows the supported form.
 
 Results remain on stdout; progress and diagnostics use stderr. Use
 `haco env list --json` and `haco env status --json <environment>` for scripts.
-Env creation retains its existing JSON result. Deletion of retained data needs
-terminal confirmation or explicit `--yes`; a pipe/FIFO is never a confirmation
-prompt. Ctrl+C may stop observation before a controller mutation finishes.
+Env creation retains its existing JSON result. When deleting retained data separately, follow
+its command-specific confirmation rules. Commands that require confirmation
+need terminal confirmation or explicit `--yes`; a pipe/FIFO is never a
+confirmation prompt. In contrast, `haco env delete ENV` (`haco rm ENV`) does
+not prompt and deletes the automatically owned Workspace, including uncommitted,
+untracked or unpushed work. Use `haco env stop ENV` to stop without losing work.
+Ctrl+C may stop observation before a controller mutation finishes.
 Inspect status before retrying; do not infer cancellation or cleanup from a
 closed terminal. Failed creation cleans up newly owned resources; existing work is never rebuilt automatically.
 

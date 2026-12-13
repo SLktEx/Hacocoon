@@ -355,6 +355,21 @@ Cleanup rechecks the saved creation record and retains unknown or changed target
 this is a point-in-time check, since the name-based CLI has no atomic
 compare-and-delete operation. Cleanup failure preserves the original failed observation.
 
+On the existing disposable GitHub-hosted Incus test host,
+`python3 tools/test_environment_exec.py PRODUCT IMAGE --duration-seconds 300`
+adds a quiet wall-clock execution check to that same fixture. Replace `PRODUCT`
+with the built `haco` path and `IMAGE` with its prepared development Image.
+The check requires the full requested duration, exact output and guest exit 7,
+then verifies the retained Environment before the normal cancellation and cleanup
+checks. Use 900, 1800 or 3600 for longer observations; 0 (the default) skips this
+optional check. The maintained storage CLI CI entry explicitly selects 300 seconds
+to detect premature termination across a sustained quiet interval. The fixture
+accepts up to 86400 seconds, independently of the
+caller's CI/runtime budget. It creates and removes only its own disposable
+Environment under the existing ownership checks. This is an offline command
+probe; Codex inference and a user's Windows/WSL installation require separate
+acceptance.
+
 ## Daily Environment inspection
 
 Status: **implemented CLI slice**. `haco env list` shows the registered Environment

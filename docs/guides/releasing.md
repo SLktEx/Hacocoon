@@ -57,6 +57,10 @@ It must target the default branch and enforce:
 Required status contexts:
 
 ```text
+test-evidence
+incus-core-e2e-evidence
+ubuntu-installer-e2e-evidence
+windows-installer-e2e-evidence
 docs
 workflow-policy
 release-config
@@ -65,6 +69,12 @@ test (1.27.x)
 race
 e2e
 ```
+
+Keep this list aligned with `REQUIRED_STATUS_CONTEXTS` in
+`tools/check_public_release_readiness.py`. The four evidence checks cover the
+ordinary test suite and the Incus, Ubuntu installer and Windows installer
+journeys, including their retained attempt history. Successful individual jobs
+do not replace the required aggregate evidence checks.
 
 `gitleaks` is strongly recommended as a required status check as well. The dedicated secret-scan workflow must remain enabled regardless.
 
