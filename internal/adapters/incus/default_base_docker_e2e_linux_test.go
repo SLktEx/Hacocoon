@@ -1,0 +1,178 @@
+//go:build linux
+
+package incus
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
+	"github.com/SLktEx/Hacocoon/internal/core"
+	persistentresource "github.com/SLktEx/Hacocoon/internal/storage/resource"
+	"github.com/SLktEx/Hacocoon/internal/workspace"
+)
+
+// Extend the required Packer acceptance test in its private project/catalog.
+// Build the shipped recipe through normal Host tooling; do not supplement the
+// guest's packages, runtime configuration or Policy. Failed resources remain
+// owned and available for the parent fixture's diagnostics.
+func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory string) core.BaseName {
+	t.Helper()
+	const base core.BaseName = "packer-docker-tools"
+	args := packerFixtureBuildArgs(r.project, base)
+	args[len(args)-1] = trustedHostOpenSSHBaseBuildDir
+	output, runErr := r.runner.Run(ctx, "incus", args...)
+	var built basebuild.Result
+	if json.Unmarshal([]byte(output.Stdout), &built) != nil {
+		t.Fatal("managed Base build did not return a complete result")
+	}
+	if runErr != nil || output.ExitCode != 0 || output.StdoutTruncated || built.State != "ready" || built.Base.Name != base || built.Base.Revision == "" || built.Builder != "" {
+		packerNestedFailureDiagnostics(t, ctx, r.runner, r.project, built.Builder)
+		t.Fatalf("managed Base build failed; %s", packerFailureSummary(built))
+	}
+	t.Log("PASS shipped OpenSSH/nerdctl/Docker Base recipe built and imported through normal Packer entry")
+
+	work := filepath.Join(directory, "docker-workspace")
+	if err := os.Mkdir(work, 0755); err != nil {
+		t.Fatal(err)
+	}
+	resource, err := resources.Create(ctx, "oci:packer-docker", OCIStoreKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment, err := envs.Create(ctx, core.EnvironmentSpec{
+		Name: "packer-docker-verify", Base: base, WorkspacePath: work, DeferStart: true,
+		PersistentResource: resource.ID, ExpectedResource: resource.Ref(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if environment.Base == nil || environment.Base.Revision != built.Base.Revision || environment.PersistentResource != resource.Ref() {
+		t.Fatal("managed Base Environment did not retain its exact Image and OCI owner")
+	}
+	if err := envs.StartForWorkspace(ctx, environment.Name, environment.Workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	guest := func(stage, script string) string {
+		t.Helper()
+		commandContext, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		result, err := envs.ExecForWorkspace(commandContext, environment.Name, environment.Workspace.ID, core.ExecutionRequest{Argv: []string{"/bin/sh", "-ec", script}})
+		if err != nil || result.ExitCode != 0 || result.StdoutTruncated || result.StderrTruncated {
+			t.Fatalf("managed Docker %s failed; exit=%d categories=%v", stage, result.ExitCode, packerFailureCategories(&result))
+		}
+		return strings.TrimSpace(result.Stdout)
+	}
+	assertStopped := func() {
+		t.Helper()
+		guest("inactive services", `test "$(systemctl is-enabled docker.service)" = disabled
+test "$(systemctl show --property=ActiveState --value docker.service)" = inactive
+test "$(systemctl show --property=ActiveState --value hacocoon-docker-containerd.service)" = inactive`)
+	}
+	startDocker := func() {
+		t.Helper()
+		guest("explicit start", "systemctl start docker.service")
+		info := guest("info", "docker --host unix:///run/docker.sock info --format '{{.ServerVersion}} {{.DockerRootDir}}'")
+		if info != "29.10.2 /var/lib/hacocoon-oci/docker" {
+			t.Fatal("Docker did not report the pinned runtime and managed data root")
+		}
+		guest("runtime separation", `systemctl is-active --quiet hacocoon-docker-containerd.service
+test -S /run/docker/containerd/containerd.sock
+test -S /run/containerd/containerd.sock
+test "$(stat -c '%u:%g' /run/docker.sock)" = 0:0
+test ! -S /var/lib/incus/unix.socket
+test ! -S /run/hacocoon/control.sock
+test ! -S /var/lib/hacocoon-control.sock
+test ! -S /var/lib/packer-fixture.sock`)
+	}
+	assertStopped()
+	startDocker()
+	guest("preinstalled OpenSSH", "test -x /usr/sbin/sshd; /usr/sbin/sshd -t")
+	guest("offline image import", managedDockerOfflineImage)
+	image := guest("image identity", "docker --host unix:///run/docker.sock image inspect --format '{{.Id}}' hacocoon-docker-smoke:local")
+	if !strings.HasPrefix(image, "sha256:") || !baseFingerprintPattern.MatchString(strings.TrimPrefix(image, "sha256:")) {
+		t.Fatal("offline Docker image has no complete content identity")
+	}
+	guest("non-root workload", managedDockerNonRootWorkload)
+	if owner := guest("workload ownership", "stat -c '%u:%g' /workspace/nonroot/probe"); owner != "1000:1000" {
+		t.Fatal("Docker workload did not write as the non-root user")
+	}
+	guest("explicit stop", "systemctl stop docker.service")
+	assertStopped()
+	startDocker()
+	if err := envs.StopForWorkspace(ctx, environment.Name, environment.Workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := envs.StartForWorkspace(ctx, environment.Name, environment.Workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertStopped()
+	if contents := guest("retained Workspace", "cat /workspace/nonroot/probe"); contents != "uid=1000" {
+		t.Fatal("non-root Workspace output did not survive Environment restart")
+	}
+	startDocker()
+	if after := guest("retained image", "docker --host unix:///run/docker.sock image inspect --format '{{.Id}}' hacocoon-docker-smoke:local"); after != image {
+		t.Fatal("Docker image identity did not survive Environment restart")
+	}
+	guest("continued non-root workload", managedDockerNonRootWorkload)
+	if contents := guest("continued Workspace", "cat /workspace/nonroot/probe"); contents != "uid=1000\nuid=1000" {
+		t.Fatal("resumed non-root workload did not continue the same Workspace")
+	}
+	if err := envs.StopForWorkspace(ctx, environment.Name, environment.Workspace.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := envs.Delete(ctx, environment.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := resources.Delete(ctx, resource.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(work); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("PASS managed Docker start/info, offline UID 1000 workload, explicit stop, Environment restart without Docker autostart, retained image/Workspace, explicit continuation and owned cleanup")
+	return base
+}
+
+// Assemble only the public distro shell and its libraries already in the Base.
+// No registry, credential, Policy exception or helper-package install is needed.
+const managedDockerOfflineImage = `rootfs=$(mktemp)
+trap 'rm -f "$rootfs"' 0 HUP INT TERM
+python3 -I - "$rootfs" <<'PY'
+import os, subprocess, sys, tarfile
+dependencies = subprocess.check_output(['ldd', '/bin/sh'], text=True)
+if 'not found' in dependencies:
+    raise SystemExit('public shell dependency missing')
+paths = {'/bin/sh'}
+for field in dependencies.split():
+    if field.startswith('/'):
+        if not os.path.isfile(field):
+            raise SystemExit('public shell dependency is not a file')
+        paths.add(field)
+with tarfile.open(sys.argv[1], 'w', dereference=True) as archive:
+    for path in sorted(paths):
+        archive.add(path, arcname=path.lstrip('/'), recursive=False)
+PY
+docker --host unix:///run/docker.sock image import "$rootfs" hacocoon-docker-smoke:local
+install -d -m 0755 -o 1000 -g 1000 /workspace/nonroot
+`
+
+const managedDockerNonRootWorkload = `docker --host unix:///run/docker.sock run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --mount type=bind,src=/workspace/nonroot,dst=/work hacocoon-docker-smoke:local /bin/sh -ec '
+actual_uid=
+while IFS=: read -r key value; do
+  if test "$key" = Uid; then
+    set -- $value
+    test "$1" = 1000 && test "$2" = 1000
+    actual_uid=$2
+    break
+  fi
+done < /proc/self/status
+test "$actual_uid" = 1000
+printf "uid=%s\n" "$actual_uid" >> /work/probe
+'
+`

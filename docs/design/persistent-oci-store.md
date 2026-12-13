@@ -132,10 +132,14 @@ run as non-root users; daemon administration remains a separate guest privilege.
 Registry operations still require the existing credential-free daemon proxy and
 exact Policy permissions.
 
-The recipe and configuration are repository-tested. First boot, daemon/container
-execution, copied Host image reuse, stop/resume and Snapshot compatibility need
-separate real-Incus acceptance for this Docker version and layout. Installing
-binaries does not establish those results. See the
+The recipe and configuration are repository-tested. The existing required
+`TestRealIncusPackerBaseBuildE2E` also builds the shipped recipe and exercises an
+ordinary Workspace with an owned OCI Store: explicit Docker startup, an offline
+UID 1000 workload, stop/resume without automatic Docker startup, and continued
+use of the same image and Workspace. These checks require actual Incus execution;
+their test definitions alone do not establish acceptance. Copied Host image reuse
+and Snapshot compatibility still need separate acceptance for this Docker version
+and layout. See the
 [Base recipe](../../internal/adapters/incus/defaults/ubuntu-26.04-openssh/README.md)
 for its build entry and pinned versions.
 
