@@ -83,6 +83,20 @@ func (m workspaceStorageObserver) payloadWriteTimeout() time.Duration {
 	return time.Minute
 }
 
+func (m workspaceStorageObserver) observationContext(areaCount int) (context.Context, context.CancelFunc, error) {
+	if areaCount < 0 || areaCount > 3 {
+		return nil, nil, fmt.Errorf("unsupported Workspace measurement area count")
+	}
+	timeout := 2 * time.Minute
+	if m.payloadBytes() == 10<<30 && areaCount > 1 {
+		// A large phase hashes every selected area, including both 10 GiB files
+		// in the copy. Account for that work without resetting the fixture deadline.
+		timeout *= time.Duration(areaCount)
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, timeout)
+	return ctx, cancel, nil
+}
+
 // Linux statfs exposes blocks available without the privileged reserve. Use
 // fragment units, as in statvfs(3), and refuse unknown or inconsistent counters.
 func workspaceMeasurementAvailable(fs unix.Statfs_t) (uint64, error) {
@@ -368,7 +382,10 @@ func (m workspaceStorageObserver) guestWithTimeout(area workspaceStorageArea, ti
 // deferred destructive cleanup or best-effort resume occurs.
 func (m workspaceStorageObserver) observe(phase string, areas ...workspaceStorageArea) map[string]workspaceStorageSample {
 	m.t.Helper()
-	ctx, cancel := context.WithTimeout(m.ctx, 2*time.Minute)
+	ctx, cancel, err := m.observationContext(len(areas))
+	if err != nil {
+		m.t.Fatal(err)
+	}
 	defer cancel()
 	m.ctx = ctx
 	envs, works := map[string]bool{}, map[string]bool{}

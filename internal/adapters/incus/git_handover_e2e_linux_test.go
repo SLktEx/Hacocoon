@@ -191,7 +191,7 @@ func (f *gitHandoverFixture) cleanup() {
 	f.t.Helper()
 	f.phase = "cleanup"
 	f.inspect(true, true)
-	if output := f.docker("stop", "--time", "1", f.container); strings.TrimSpace(output) != f.container {
+	if output := f.docker("stop", "--timeout", "1", f.container); strings.TrimSpace(output) != f.container {
 		f.t.Fatal("local Git exact container stop was unconfirmed")
 	}
 	f.inspect(false, true)
