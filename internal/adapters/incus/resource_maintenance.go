@@ -20,7 +20,7 @@ if grep -Fq ' /var/lib/hacocoon-oci ' /proc/self/mountinfo; then
 else
   test "$?" -eq 1
 fi
-for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.service containerd.service buildkit.service; do
+for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.service hacocoon-docker-containerd.service containerd.service buildkit.service; do
   state=$(systemctl show --property=LoadState --value "$unit")
   case "$state" in
     loaded|masked) systemctl stop "$unit" ;;
@@ -32,7 +32,7 @@ for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.
   ln -s /dev/null "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
-for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.service containerd.service buildkit.service; do
+for unit in docker.socket docker.service hacocoon-docker.socket hacocoon-docker.service hacocoon-docker-containerd.service containerd.service buildkit.service; do
   test "$(systemctl show --property=LoadState --value "$unit")" = masked
   case "$(systemctl show --property=ActiveState --value "$unit")" in inactive|failed) ;; *) exit 42 ;; esac
 done

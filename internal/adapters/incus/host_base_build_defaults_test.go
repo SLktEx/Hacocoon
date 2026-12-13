@@ -14,7 +14,7 @@ type publishedBaseBuildFile struct {
 	mode    string
 }
 
-func TestProvisionTrustedHostBaseBuildDefaultsPublishesOpenSSHAndNerdctlBuild(t *testing.T) {
+func TestProvisionTrustedHostBaseBuildDefaultsPublishesOpenSSHNerdctlAndDockerBuild(t *testing.T) {
 	published := map[string]publishedBaseBuildFile{}
 	runner := &fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
 		if len(args) >= 4 && args[0] == "file" && args[1] == "push" {
@@ -52,7 +52,7 @@ func TestProvisionTrustedHostBaseBuildDefaultsPublishesOpenSSHAndNerdctlBuild(t 
 		!strings.Contains(setup.content, "6e4b687f1d138e750a3c8372abc0f81d3d7490b6359c48c0562fc7dfe98859b2") ||
 		!strings.Contains(setup.content, "nerdctl-full-${NERDCTL_VERSION}-linux-${NERDCTL_ARCH}.tar.gz") ||
 		!strings.Contains(setup.content, "sha256sum -c -") ||
-		!strings.Contains(setup.content, `tar -xzf "$archive" -C /usr/local`) ||
+		!strings.Contains(setup.content, `tar -xzf "$nerdctl_archive" -C /usr/local`) ||
 		!strings.Contains(setup.content, "/usr/local/bin/nerdctl --version") ||
 		!strings.Contains(setup.content, "/usr/local/bin/containerd --version") ||
 		!strings.Contains(setup.content, "/usr/local/bin/runc --version") ||
@@ -60,6 +60,24 @@ func TestProvisionTrustedHostBaseBuildDefaultsPublishesOpenSSHAndNerdctlBuild(t 
 		!strings.Contains(setup.content, "systemctl enable containerd.service buildkit.service") ||
 		!strings.Contains(setup.content, "rm -rf /var/lib/apt/lists/*") {
 		t.Fatalf("unexpected setup script: mode=%q content=%q", setup.mode, setup.content)
+	}
+	for _, required := range []string{
+		`DOCKER_VERSION="29.10.2"`,
+		`DOCKER_ARCH="x86_64"`,
+		`DOCKER_ARCH="aarch64"`,
+		"6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9",
+		"99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f",
+		"https://download.docker.com/linux/static/stable/${DOCKER_ARCH}/docker-${DOCKER_VERSION}.tgz",
+		`printf '%s  %s\n' "$DOCKER_SHA256" "$docker_archive" | sha256sum -c -`,
+		`install -m 0755 "$tmp_dir/docker/docker" /usr/local/bin/docker`,
+		`install -m 0755 "$tmp_dir/docker/$binary" "/usr/local/lib/hacocoon/docker/$binary"`,
+	} {
+		if !strings.Contains(setup.content, required) {
+			t.Fatalf("Docker recipe missing %q", required)
+		}
+	}
+	if strings.Count(setup.content, "curl --proto '=https' --proto-redir '=https' --fail") != 2 {
+		t.Fatal("both archive downloads must restrict the original and redirected protocols to HTTPS")
 	}
 	build := published[trustedHostOpenSSHBaseBuildDir+"/build.sh"]
 	if build.mode != "0755" || !strings.Contains(build.content, "haco base build --name ubuntu-26.04-openssh") {
