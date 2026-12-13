@@ -207,7 +207,7 @@ jobs:
       - name: "[fixture] Prepare normal-user haco CLI acceptance"
         run: bash tools/ci-incus-storage-cli.sh setup
       - name: "[product] Establish normal Environment creation and exec against Incus-owned Btrfs"
-        run: bash tools/ci-incus-storage-cli.sh test
+        run: bash tools/ci-incus-storage-cli.sh test 900
       - name: "[product] Verify Incus pool trim retains volume and snapshot"
         run: |
           go test -c -o "$RUNNER_TEMP/reclaim-storage.test" ./internal/adapters/incus

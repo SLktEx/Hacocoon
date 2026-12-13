@@ -342,6 +342,23 @@ CLIの終了値130を優先します。ローカルの中止がなければ、�
 CLI に比較と削除を一体で実行する機能はないため、この照合はその時点の確認に限ります。
 後片付けの失敗が起きても、先に失敗した観測結果は保持します。
 
+既存の使い捨て GitHub-hosted Incus 試験ホストでは、
+`python3 tools/test_environment_exec.py PRODUCT IMAGE --duration-seconds 900`
+で同じ試験に無出力期間を含む実時間の実行確認を追加できます。`PRODUCT` はビルド済みの
+`haco` のパス、`IMAGE` は準備済みの開発 Image に置き換えます。指定した時間の経過、
+出力の完全一致、guest の終了値 7、Environment の登録情報の保持を確認した後、
+通常のキャンセル確認と後片付けへ進みます。さらに長い観測には 1800、3600 を指定します。
+試験スクリプトの既定の 0 はこの追加確認を省略します。共通の
+`tools/ci-incus-storage-cli.sh test [SECONDS]` は既定値の 300 秒を維持します。
+`incus-storage-cli` ジョブだけが 900 秒を指定し、ジョブの上限は従来の 25 分を維持します。
+同じ入口を使う他の 6 ジョブは 300 秒のままです。キャンセル確認と後片付け、および各期限は
+変更しません。時間の指定だけで受入済みとは扱わず、
+[記録された実機結果](../status/acceptance-evidence.ja.md#persistent-exec-duration)と区別します。
+指定範囲は最大 86400 秒ですが、呼び出し元の
+CI や実行基盤の時間制限は別途適用されます。既存の所有権確認に従い、試験が自分で
+作成した使い捨て Environment だけを削除します。これはオフラインコマンドの確認であり、
+Codex の実推論とユーザーの Windows/WSL 導入環境は別途検証します。
+
 ## 日常の Environment 確認
 
 状態: **CLI の範囲は実装済み**。`haco env list` は登録済み Environment の名前、Workspace、Base を表で表示します。

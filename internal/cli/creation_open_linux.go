@@ -18,20 +18,38 @@ import (
 	"time"
 )
 
-func runOpen(args []string) int {
-	// Keep the existing explicit directory workflow available as an advanced entry.
-	fresh := false
-	for _, arg := range args {
-		if arg == "--new" || strings.HasPrefix(arg, "--new=") {
-			fresh = true
-		}
+// openUsesWorkspace determines the advanced route without using raw option
+// tokens as paths. Use the same argument parser as both handlers.
+func openUsesWorkspace(args []string) (bool, error) {
+	flags := flag.NewFlagSet("haco open", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	fresh := flags.Bool("new", false, "")
+	selectEnvironment := flags.Bool("select", false, "")
+	for _, name := range []string{"name", "volume", "snapshot", "client", "repo", "base", "oci"} {
+		flags.String(name, "", "")
 	}
-	if !fresh {
-		for _, arg := range args {
-			if workspacePath(arg) || arg == "--select" {
-				return openWorkspaceDirectory(args)
-			}
-		}
+	for _, name := range []string{"json", "close", "no-browser"} {
+		flags.Bool(name, false, "")
+	}
+	flags.Int("port", 0, "")
+	if err := parseInterspersed(flags, args); err != nil {
+		return false, err
+	}
+	return !*fresh && (*selectEnvironment || (flags.NArg() == 1 && workspacePath(flags.Arg(0)))), nil
+}
+
+func runOpen(args []string) int {
+	workspace, err := openUsesWorkspace(args)
+	if errors.Is(err, flag.ErrHelp) {
+		commandHelp(os.Stdout, "open", cliLanguage())
+		return 0
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if workspace {
+		return openWorkspaceDirectory(args)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -31,6 +31,10 @@
 必須のチェック名:
 
 ```text
+test-evidence
+incus-core-e2e-evidence
+ubuntu-installer-e2e-evidence
+windows-installer-e2e-evidence
 docs
 workflow-policy
 release-config
@@ -39,6 +43,12 @@ test (1.27.x)
 race
 e2e
 ```
+
+この一覧は `tools/check_public_release_readiness.py` の
+`REQUIRED_STATUS_CONTEXTS` と一致させます。4つの証跡チェックは、通常テストと
+Incus・Ubuntuインストーラー・Windowsインストーラーの操作経路について、過去の
+実行試行を含む結果を確認します。個別ジョブの成功だけでは、必須の集約証跡チェックを
+満たしたことにはなりません。
 
 `gitleaks` の必須化も推奨します。必須にしない場合も専用のシークレット検査は維持します。
 

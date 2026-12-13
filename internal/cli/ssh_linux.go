@@ -54,18 +54,19 @@ func openWorkspaceDirectory(args []string) int {
 	noBrowser := flags.Bool("no-browser", false, cliMessage("detail.no_browser"))
 	selected := flags.String("client", "vscode", cliMessage("detail.client"))
 	selectEnvironment := flags.Bool("select", false, cliMessage("open.select"))
+	fresh := flags.Bool("new", false, "Create a new Environment")
 	repos := flags.String("repo", "", cliMessage("detail.repos_optional"))
 	workName := flags.String("name", "", cliMessage("detail.work_name"))
 	base := flags.String("base", "", cliMessage("detail.base"))
 	oci := flags.String("oci", "", cliMessage("detail.oci"))
 	jsonOutput := flags.Bool("json", false, cliMessage("detail.open_json"))
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || (*selected != "vscode" && *selected != "ssh" && *selected != "none") {
+	if *fresh || flags.NArg() > 1 || (*selected != "vscode" && *selected != "ssh" && *selected != "none") {
 		commandHelp(os.Stderr, "open", cliLanguage())
 		return 2
 	}

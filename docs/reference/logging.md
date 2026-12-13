@@ -369,6 +369,22 @@ disposable runner cleanup does not supply that proof. Receipt serialization/writ
 acceptance or interrupts cleanup. Existing commands, deadlines, exact ownership
 checks and host-key refusal criteria remain unchanged.
 
+The preview browser fixture emits one fixed `windows_preview_browser` record at
+the start of its existing finally cleanup. It records the executable file's four
+numeric version components at observation, process start/timeout/exit status,
+exit code and monotonic milliseconds. Each stream distinguishes missing,
+faulted (including canceled), partial, completed or unavailable capture. Only a
+completed decoded string supplies its UTF-8 encoded byte count; this is not a
+measurement of raw pipe bytes. The stdout marker observation is null until the
+capture completes. Missing or partial capture never means empty output or an
+absent marker. Observation does not wait for a stream task.
+Raw streams, version strings, URLs, paths, arguments and environments remain
+private. Metadata, serialization and sink failures cannot replace acceptance or
+interrupt owned cleanup. The 30-second browser deadline, zero-exit/marker
+requirements and exact process/profile cleanup remain unchanged. The receipt
+does not prove the cause of a timeout, graceful exit after a kill, or later
+cleanup completion; it adds no retry or browser capture flag.
+
 The Windows tunnel fixture adds fixed phases on its existing monotonic clock for
 Ctrl+C, the complete command-exit receipt, the existing failed-connect check, shell return, terminal
 return and finally cleanup. Terminal observations report the existing exit-status
