@@ -21,7 +21,7 @@ Snapshotと明示Image・Volumeの併用は拒否します。`create`はImage必
 `--client none`でクライアント起動を省略でき、その場合は`--json`も指定できます。
 
 `haco image default`で確認し、`haco image default IMAGE`で存在確認後に変更します。
-Host初回セットアップは`haco/ubuntu-26.04`を取得し、未設定の場合のみ既定にします。
+Host初回セットアップは管理対象のOpenSSH Baseを準備し、未設定の場合のみ既定にします。
 保護されたEnvironment JSON catalogに`default_image`と`last_opened`を保存します。
 新しいresource種別ではなく参照設定です。既存EnvironmentのImageは変わりません。
 
@@ -30,6 +30,59 @@ Catalog version 17で参照と所有フィールドを追加します。Version 
 既存Environmentのデータ寿命を変更しません。既定Imageが未設定の既存環境では
 setupまたは`haco image default IMAGE`を実行します。旧バイナリは新catalogを拒否し、
 新フィールドを失う書き戻しを防ぎます。
+
+## 初期Imageの準備
+
+通常のtrusted Hostとツールの準備後、そのHost内で通常の`haco base build` CLIを使い、
+同梱の`ubuntu-26.04-openssh`レシピをbuildします。既存のnested Packer workerがImageを
+書き出し、controllerの共通archive import・公開・後始末を使います。Physical Hostで
+HCLを実行しません。build時の取得はtrusted Hostの通常通信を使い、Environmentの
+Policy ruleやdefault denyを変更しません。初回buildには通信・容量と、既存の15分の
+setup期限内に収まる時間が必要です。明示的なPacker buildの既定時間上限は変更しません。
+
+通常Environmentの起動前からImageに`sshd`が含まれるため、初回SSH setupでのpackage取得は
+不要です。他の同梱ツールは既存の[管理OCI要件](persistent-oci-store.md)を維持します。
+生の`haco/ubuntu-*`取得元や明示した独自Imageの動作は変わりません。旧raw Imageを含む
+既存の既定設定は保持します。既定変更によって既存Environmentの固定revisionは更新しません。
+
+controller rootの`initial-image/`配下にある非公開receiptへHost実体・同梱レシピdigest・
+ランダムな操作ID・Image名・結果を保存します。名前は`ubuntu-26.04-openssh-<operation>`とし、
+共通のレシピ名を上書きしません。ready結果、immutable revision、共通処理の後始末、
+native Image検査の一致を確認した場合だけ受理します。既定値の書込みは原子的で、
+build中に利用者が選んだ設定を保持します。公開を確認したreceiptは設定保存失敗後や
+build用Hostの再作成後も再利用できます。不明・失敗・改変・置換された結果から自動で
+再buildしません。receiptに子プロセスの出力や認証情報は含めません。
+
+取消は同じ所有Host内の、記録済みtransient unitだけを対象にします。
+`systemctl show`の機械可読なload state・description・transient identityを確認してから
+停止します。上流の[プロパティ仕様](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html)と
+[systemctl show](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)を参照してください。
+buildの実行時間はsetup残期限から60秒を控除します。取消後の後始末と結果回収は、
+呼出元の期限を超えて最大60秒続く場合があります。外側unitはCLIによる既存の
+Packer worker取消に45秒を与えます。
+controllerや結果pipeの消失は復旧が必要な状態であり、workerや公開結果が消えた証拠にはしません。
+
+### 初期Imageの復旧
+
+`default_image_build`が失敗したら、`haco doctor`とcontroller journalの該当setup要求を
+確認します。controllerへ接続できる管理端末で次を実行します。
+
+```bash
+haco image list --all --json
+haco image inspect IMAGE
+```
+
+`IMAGE`は該当操作の正確な名前に置き換えます。setup失敗でWindowsの通常Host入口が
+使えない場合、`wsl -d Hacocoon -- haco image list --all --json`で専用Physical Hostから
+同じcontroller経由の読取りを実行できます。自動再実行を強制するために所有記録をコピー・削除しません。
+
+管理者は初期化の非公開receipt（既定では`/var/lib/hacocoon/initial-image/result.json`）を、
+正確な[Packer receiptと保持されたimport builder](packer-base-builds.ja.md#失敗と復旧)に照合します。
+次のbuild前に、記録されたworkerとimport結果を確認してください。公開と後始末が完了した
+Imageなら`haco image default IMAGE`で選択し、`haco setup`を再実行します。
+利用できるImageがなければ、既存のtrusted HostのPacker復旧手順で保持された操作を解消し、
+新しい名前を明示してbuild・選択します。自動rollback、推測による削除、Policy緩和は行いません。
+判断理由は[ADR 0116](../adr/0116-initial-development-image.ja.md)を参照してください。
 
 ## Workspaceの所有とVolume
 

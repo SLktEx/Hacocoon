@@ -6,6 +6,121 @@
 
 成功・失敗・スキップは試験構成に結び付けて読みます。同じ実行内の一部成功や後続の成功だけで、別の失敗原因が解決したとは判断しません。日々の実行ログを追記するのではなく、判断を変える証拠と未解決事項だけを更新します。
 
+<a id="integrated-practical-acceptance"></a>
+## mainへ統合したDocker・長時間実行・Windowsの受入
+
+2026-12-13、次の2変更をmainへ統合しました。以下の各sourceでは全43 check runが
+初回で成功しています。以前の候補の失敗や取消を成功に変更するものではありません。
+
+[#782](https://github.com/SLktEx/Hacocoon/pull/782)のsource
+`8b4a0b7c732867a648e5821e9a7891b8744e3f97`、checked merge
+`32d5af609b9e07409b9e66275465074c6beb360a`は、
+`a827116446a0f1a6ebdcddf0bb26a54df75b299b`として統合しました。
+[実Packerジョブ](https://github.com/SLktEx/Hacocoon/actions/runs/49046852340/job/150866243063)
+で配布OpenSSH/nerdctl/Docker 29.10.2レシピをbuild/importし、
+`TestRealIncusPackerBaseBuildE2E`が382.25秒で成功しました。通常Environment 1個で
+オフラインのUID 1000コンテナ処理を2回実行しました。Dockerの起動・情報取得、
+明示停止、Docker稼働中からのEnvironment停止・再開、再開時にDockerが自動起動しないこと、
+imageとWorkspaceの保持、明示再開後の続行、所有資源の削除が成功しました。
+Host上のDockerやCodex推論ではなく、Hacocoon内の実Dockerです。
+Snapshot・copy後のDocker runtime互換性は別の未検証項目です。
+
+[#781](https://github.com/SLktEx/Hacocoon/pull/781)のsource
+`daa1434860d278e8e7c861e03f0ab2ff00352f4a`、上記main上のchecked merge
+`6fae4207bccbe16af6016a75afdee4ab91539f41`は、
+`d79f7219347299da45f9759d69c5b7457bc57464`として統合しました。
+[ストレージ・CLIジョブ](https://github.com/SLktEx/Hacocoon/actions/runs/49049210280/job/150874025993)
+で900秒の無出力区間、出力の完全一致、終了コード7を確認しました。
+単調時計で測った `haco exec` 呼び出し全体は **900.098秒** でした。
+バイナリstream、PTYの編集・サイズ変更・復元、取消対象の不在、Environment保持、
+停止済み実行の拒否、pool trim、所有資源の削除も成功しました。
+既存の25分のジョブ上限と取消契約は維持し、切断後も継続・再接続するジョブ機構は追加していません。
+
+同sourceの[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49049210316)
+も全12 jobが成功しました。実SSH・VS Code編集・端末、preview、転送、通信制御、
+WSL再起動、v0.62.0からの更新、保持データの復旧を確認しています。範囲を限定した診断で
+Edgeのversion `[158,0,4370,61]`、終了0、markerあり、4,106 msを観測しました。
+Windows compactionでは割当量8,434,745,344 bytesが5,628,755,968 bytesとなり、
+**2,805,989,376 bytesを回収**しました。再開とWorkspace・OCI・Snapshotの保持も成功しています。
+圧縮や重複排除の削減量ではありません。SSHはゲストのroot、別のDocker処理はUID 1000であり、
+両方を合わせて人間とAIの所有権引き継ぎを検証したとは扱いません。
+
+以前のEdge timeoutとWindows導入の停止原因は未解明です。初回導入ジョブは候補の置き換えに
+よって55分後に取消となりましたが、導入stepの終端結果はなく、取消後もログを取得できませんでした。
+後の成功から原因を確定しません。これらのhosted結果は、利用者PC、物理Windows再起動、
+fresh default-denyでの初回SSH、認証付きCodex、30/60分の実行、4/10/20環境同時稼働、
+大容量の性能、正式リリースを確認した証拠ではありません。
+
+<a id="persistent-exec-duration"></a>
+## 永続Environmentでの5分間のコマンド実行
+
+2026-12-13、source `2d680e5bc90edf717bbad2c2928dbff7933d30be`
+（[#781](https://github.com/SLktEx/Hacocoon/pull/781)、検証対象のPR mergeは
+`c836fcbe793ca448b9635a9ca9fb0078dd847bc3`）で
+[実Incusのストレージ・CLIジョブ](https://github.com/SLktEx/Hacocoon/actions/runs/49043743736/job/150856008158)
+が成功しました。通常の `haco open --new` と `haco exec` で開始・終了markerの間に
+300秒の無出力区間を置き、
+所定の出力と終了コード7を受け取りました。単調時計で測った `haco exec` 呼び出し全体の
+経過時間は **300.087秒** でした。同じ試験で引数・バイナリstream・実PTYの編集と
+サイズ変更・取消対象の実行の不在・稼働中Environmentの同一性保持・停止済み環境での
+実行拒否・所有資源の削除も確認しました。runner imageは `ubuntu-26.04`、versionは
+`20261129.15.1` です。
+
+これは一時的なhosted Incusでの5分間のオフライン実行の証拠です。Codex実推論、
+人間とAIの引き継ぎ、15・30・60分の実行、利用者PC、4・10・20環境の同時稼働は
+未検証です。既存の切断・取消契約は変えず、永続的なジョブ管理や再実行も追加していません。
+
+### Artifact転送の失敗と復旧
+
+同じrunの[独立した基盤検証ジョブ](https://github.com/SLktEx/Hacocoon/actions/runs/49043743736/job/150856007923)
+ではnative lifecycleと所有資源の削除が成功した後、インフラ側artifact uploadが
+`2026-12-13T00:07:20Z` に失敗しました。`CreateArtifact` のエラーは `ECONNRESET` です。
+このジョブと初回workflowの失敗は保持します。upload前の製品検証成功だけでは、
+artifactと履歴を要求する証跡ゲートを満たしません。
+
+失敗したジョブだけを1回再実行した
+[attempt 2](https://github.com/SLktEx/Hacocoon/actions/runs/49043743736/job/150860252464)
+では、同じsource・merge・runner image versionでlifecycle・削除・uploadが成功しました。
+artifact `ci-substrate-incus-standalone-0-2`（`16647191071`、530 bytes）は
+`2026-12-13T00:20:55Z` に確定し、archiveのSHA256は
+`22156498ca5c597cc33430e14d050d45fb7f51808491a2e687d9826fdab95c1d` です。
+別workerで実行され、regionは `eastus2` から `southcentralus` に変わりました。
+置き換わったrunnerで転送が復旧した証拠であり、接続断の原因や再発しないことを
+証明するものではありません。時間制限・判定・権限・製品動作は変えていません。
+attempt 2は依存ジョブの成功と過去の未解消失敗を両方保持し、同じsourceのgateは
+失敗のままです。レビューした次の候補で必須gate全体を実行する必要があり、
+この再実行だけでmergeを許可したとは扱いません。
+
+<a id="installed-preview-timeout-recurrence"></a>
+## 導入済み環境への接続とブラウザープレビューのタイムアウト再発
+
+同じsource・mergeの
+[Windows接続試験](https://github.com/SLktEx/Hacocoon/actions/runs/49043743765/job/150857185865)
+では、厳密なnative SSH、並列cold reconnect、実際のVS Code Remote-SSHのファイル
+読み書きと端末実行、ローカル承認画面の描画、転送、tunnelが成功しました。
+WindowsからのHTTPプレビューも対象Workspaceのmarkerと完全一致しました。
+このSSH試験はゲスト内の `root` アカウントを明示的に使用します。非rootでのCodex実行、
+ファイル所有者の共有、人間とAIの引き継ぎを確認した証拠ではありません。
+それでも、変更していないEdge headlessのプロセスが30秒以内に終了せず、ジョブ全体は
+**失敗**しました。集約記録のdesktop failureは `preview` だけで、主処理と所有資源の
+削除は完了しました。後続のtunnel試験は成功したため、その途中の接続診断を
+プレビューのタイムアウト原因とはみなしません。
+
+過去の `f43b9f7` にも同じ上限での失敗があります。直近に成功した#779のaccessジョブは
+Windows image `20261123.321.1`、今回は `20261207.335.1` で、worker・provisioner・
+regionも異なります。イメージの一覧ではEdgeのpatch versionが異なりますが、今回の
+ログには実行ファイルの実際のversionや範囲を限定したstream状態の記録がありません。
+この相関だけでは原因を確定できません。プレビューの再試行や時間制限の緩和は
+行っていません。診断追加でも元の制限時間・必須markerと終了コード・失敗判定・
+所有資源の削除を維持する必要があり、観測追加を修正の証拠とは扱いません。
+
+独立した[導入済みWindowsの容量回収試験](https://github.com/SLktEx/Hacocoon/actions/runs/49043743765/job/150857185776)
+では、公開操作、再開、Host sentinel、切り離したWorkspace・OCI・Snapshotの復元が
+成功しました。Windows VHDXの割当量は8,904,507,392 bytesから5,767,168,000 bytesへ
+減り、**3,137,339,392 bytesを回収**しました。Linux Btrfs loopのtrim観測とは別の値で、
+圧縮・重複排除・利用者PCの性能を測った結果ではありません。独立した試験の成功で、
+失敗したaccessジョブやWindows全体の証跡ゲートを成功へ変更しません。
+
 <a id="incus-vm-hosted"></a>
 ## GitHub-hosted Ubuntuでの任意Incus VM
 

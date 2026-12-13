@@ -1,8 +1,11 @@
 """Ordinary persistent Environment execution on a disposable real-Incus host."""
+import argparse
 import json
 import os
 import secrets
 import sys
+from environment_exec_arguments import verify_arguments
+from environment_exec_duration import verify_duration
 from environment_exec_stream import verify_streaming
 from environment_exec_cancel import cleanup_environment, run_product, verify_cancellation
 
@@ -10,7 +13,15 @@ from environment_exec_cancel import cleanup_environment, run_product, verify_can
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("HACO_CI_RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Environment acceptance requires the disposable GHA host")
-    product, image = sys.argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("product")
+    parser.add_argument("image")
+    parser.add_argument("--duration-seconds", type=int, default=0,
+                        help="also observe a quiet exec for 1–86400 seconds (default: disabled)")
+    options = parser.parse_args()
+    if not 0 <= options.duration_seconds <= 86400:
+        parser.error("--duration-seconds must be between 1 and 86400, or 0 to disable")
+    product, image = options.product, options.image
     name = "exec-" + secrets.token_hex(5)
 
     def invoke(*args, **kwargs):
@@ -32,7 +43,13 @@ def main():
             raise RuntimeError("created Environment identity was unavailable")
         assert invoke("exec", name, "--", "sh", "-ec", 'test "$PWD" = /workspace; printf exec-ok') == "exec-ok"
         invoke("exec", name, "--", "sh", "-c", "exit 17", expected=17)
+        verify_arguments(name, invoke)
         verify_streaming(product, name, rows)
+        if options.duration_seconds:
+            elapsed = verify_duration(name, invoke, options.duration_seconds)
+            if rows().get(name) != original:
+                raise RuntimeError("long execution changed the retained Environment")
+            print(f"ENVIRONMENT EXEC QUIET DURATION {options.duration_seconds}s / EXIT 7: PASS ({elapsed:.3f}s)")
         verify_cancellation(product, name, original, invoke, rows)
         invoke("stop", name)
         invoke("exec", name, "--", "true", expected=1)

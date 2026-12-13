@@ -193,8 +193,13 @@ func TestInitialDevelopmentCancelCollectsResultAfterStoppingOnlyExactWorker(t *t
 }
 
 func TestInitialDevelopmentStopRefusesForeignOrMalformedOwnership(t *testing.T) {
+	// Fixtures use the upstream systemctl show machine-readable property
+	// contract. v259 show_one returns 0 for not-found/inactive (unlike status),
+	// and bus-print-properties renders boolean properties with yes_no().
+	// https://github.com/systemd/systemd/blob/v259/src/systemctl/systemctl-show.c
+	// https://github.com/systemd/systemd/blob/v259/src/shared/bus-print-properties.c
 	good := "LoadState=loaded\nActiveState=active\nDescription=Hacocoon initial image " + initialImageTestOperation + "\nTransient=yes\n"
-	for _, scenario := range []string{"description", "persistent", "duplicate", "unknown-state", "truncated", "error", "identity", "unit"} {
+	for _, scenario := range []string{"description", "persistent", "duplicate", "unknown-state", "truncated", "error", "nonzero", "absent-with-error", "absent-malformed", "identity", "unit"} {
 		t.Run(scenario, func(t *testing.T) {
 			stops := 0
 			provider := initialDevelopmentProvider(t, func(_ context.Context, _ string, args ...string) (host.Result, error) {
@@ -216,6 +221,12 @@ func TestInitialDevelopmentStopRefusesForeignOrMalformedOwnership(t *testing.T) 
 					result.StdoutTruncated = true
 				case "error":
 					return result, errors.New("private backend output")
+				case "nonzero":
+					result.ExitCode = 1
+				case "absent-with-error":
+					return host.Result{Stdout: "LoadState=not-found\nActiveState=inactive\nDescription=missing\nTransient=no\n", ExitCode: 1}, errors.New("private backend output")
+				case "absent-malformed":
+					result.Stdout = "LoadState=not-found\nActiveState=inactive\nUnknown=missing\nForeign=no\n"
 				}
 				return result, nil
 			})
@@ -225,7 +236,7 @@ func TestInitialDevelopmentStopRefusesForeignOrMalformedOwnership(t *testing.T) 
 			} else if scenario == "unit" {
 				unit = "foreign.service"
 			}
-			if err := provider.stopInitialDevelopmentImage(context.Background(), unit, initialImageTestOperation, expectedHost); err == nil || stops != 0 || strings.Contains(err.Error(), "private backend output") {
+			if err := provider.stopInitialDevelopmentImage(context.Background(), unit, initialImageTestOperation, expectedHost); err == nil || errors.Is(err, core.ErrNotFound) || stops != 0 || strings.Contains(err.Error(), "private backend output") {
 				t.Fatal("foreign or uncertain worker stopped", err, stops)
 			}
 		})
@@ -233,7 +244,7 @@ func TestInitialDevelopmentStopRefusesForeignOrMalformedOwnership(t *testing.T) 
 }
 
 func TestInitialDevelopmentResultRejectsUnconfirmedAndPrivateOutput(t *testing.T) {
-	for _, scenario := range []string{"valid", "exit", "run-error", "invalid-json", "extra-json", "unknown-field", "truncated", "oversized", "private-output"} {
+	for _, scenario := range []string{"valid", "exit", "run-error", "invalid-json", "null", "empty", "extra-json", "unknown-field", "truncated", "oversized", "private-output"} {
 		t.Run(scenario, func(t *testing.T) {
 			output := initialDevelopmentOutput()
 			var runErr error
@@ -244,6 +255,10 @@ func TestInitialDevelopmentResultRejectsUnconfirmedAndPrivateOutput(t *testing.T
 				runErr = context.Canceled
 			case "invalid-json":
 				output.Stdout = "SECRET\n"
+			case "null":
+				output.Stdout = "null"
+			case "empty":
+				output.Stdout = "{}"
 			case "extra-json":
 				output.Stdout += "{}"
 			case "unknown-field":

@@ -23,6 +23,7 @@ $WorkspaceCreated = $false
 $CleanupFailed = $false
 $DesktopFailures = [Collections.Generic.List[string]]::new()
 . (Join-Path $PSScriptRoot 'windows_ssh_diagnostic.ps1')
+. (Join-Path $PSScriptRoot 'windows_preview_diagnostic.ps1')
 $SSHProbeClock = [Diagnostics.Stopwatch]::StartNew()
 $PrimaryFailed = $false
 $PrimaryPhase = 'native-probes'
@@ -507,12 +508,16 @@ fi
                 $browserProcess = [Diagnostics.Process]::new()
                 $browserProcess.StartInfo = $browserStart
                 $browserStarted = $false
+                $browserTimedOut = $false
+                $browserOutput = $null; $browserError = $null
+                $browserClock = [Diagnostics.Stopwatch]::StartNew()
                 try {
                     if (-not $browserProcess.Start()) { throw 'Could not start preview browser' }
                     $browserStarted = $true
                     $browserOutput = $browserProcess.StandardOutput.ReadToEndAsync()
                     $browserError = $browserProcess.StandardError.ReadToEndAsync()
                     if (-not $browserProcess.WaitForExit(30000)) {
+                        $browserTimedOut = $true
                         $browserProcess.Kill($true)
                         $browserProcess.WaitForExit()
                         throw 'Preview browser timed out'
@@ -522,6 +527,7 @@ fi
                     if ($browserProcess.ExitCode -ne 0 -or $rendered -notmatch 'windows-workspace-ok') { throw 'Browser did not render the Workspace marker' }
                     Write-Host 'WINDOWS EDGE HEADLESS PREVIEW RENDER: PASS'
                 } finally {
+                    Write-PreviewBrowserEvidence $edge $browserProcess $browserStarted $browserTimedOut $browserOutput $browserError $browserClock
                     if ($browserStarted -and -not $browserProcess.HasExited) {
                         $browserProcess.Kill($true)
                         $browserProcess.WaitForExit()

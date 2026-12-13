@@ -6,6 +6,132 @@ Status: recorded acceptance evidence. Except for explicitly marked local candida
 
 Read each pass, failure and skip within its fixture and candidate. A narrower or later pass does not establish the cause of a different failure. Maintain evidence that changes support decisions and unresolved limits here, rather than appending daily run logs.
 
+<a id="integrated-practical-acceptance"></a>
+## Integrated Docker, sustained execution and Windows acceptance
+
+Two reviewed changes reached main on 2026-12-13. Each exact source below passed
+all 43 check runs on its first attempt; this does not relabel earlier candidates.
+
+[#782](https://github.com/SLktEx/Hacocoon/pull/782), source
+`8b4a0b7c732867a648e5821e9a7891b8744e3f97`, checked merge
+`32d5af609b9e07409b9e66275465074c6beb360a`, was integrated as
+`a827116446a0f1a6ebdcddf0bb26a54df75b299b`. Its
+[native Packer job](https://github.com/SLktEx/Hacocoon/actions/runs/49046852340/job/150866243063)
+built and imported the shipped OpenSSH/nerdctl/Docker 29.10.2 recipe and passed
+`TestRealIncusPackerBaseBuildE2E` in 382.25 seconds. One ordinary Environment ran
+two offline UID 1000 container workloads. Docker startup/info, explicit stop,
+Environment stop/start with Docker previously active, no Docker autostart after
+resume, retained image and Workspace data, explicit continuation and exact-owned
+cleanup passed. This is actual Docker inside Hacocoon, not Host Docker or Codex
+inference. Snapshot/copied Docker runtime compatibility remains a separate gap.
+
+[#781](https://github.com/SLktEx/Hacocoon/pull/781), source
+`daa1434860d278e8e7c861e03f0ab2ff00352f4a`, checked merge
+`6fae4207bccbe16af6016a75afdee4ab91539f41` on that main, was integrated as
+`d79f7219347299da45f9759d69c5b7457bc57464`. Its
+[storage/CLI job](https://github.com/SLktEx/Hacocoon/actions/runs/49049210280/job/150874025993)
+passed a 900-second quiet interval, exact output and exit 7. The complete
+`haco exec` call took **900.098 seconds** on the monotonic clock. Binary streams,
+PTY editing/resizing/restoration, exact cancellation, retained Environment,
+stopped refusal, pool trim and owned cleanup also passed. The existing
+25-minute job budget and cancellation contract were retained; this is not a
+detached execution or reconnectable job service.
+
+The same source's [Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49049210316)
+passed all 12 jobs, including real SSH/VS Code editing and terminal use, preview,
+transfer, egress, WSL restart, v0.62.0 in-place upgrade and retained-data recovery.
+The bounded preview diagnostic observed Edge version `[158,0,4370,61]`, exit 0,
+marker present and 4,106 ms. Windows compaction reclaimed **2,805,989,376 bytes**
+from 8,434,745,344 to 5,628,755,968 allocated bytes, with resume and retained
+Workspace/OCI/Snapshot checks passing. This is not a compression or deduplication
+measurement. SSH used the guest root account, while the separate Docker workload
+used UID 1000; these are not a combined human/AI ownership-handover test.
+
+The earlier Edge timeout and unfinished Windows installation remain unexplained.
+That first installation job was cancelled by supersession after 55 minutes;
+the install step had no terminal result and its log was still unavailable after
+cancellation. A later pass does not establish its cause. These hosted results do
+not establish the user PC, a physical Windows reboot, fresh default-deny initial
+SSH, authenticated Codex, 30/60-minute execution, 4/10/20 concurrent Environments,
+large-data performance or release publication.
+
+<a id="persistent-exec-duration"></a>
+## Five-minute persistent execution
+
+On 2026-12-13, source `2d680e5bc90edf717bbad2c2928dbff7933d30be`
+([#781](https://github.com/SLktEx/Hacocoon/pull/781), checked PR merge
+`c836fcbe793ca448b9635a9ca9fb0078dd847bc3`) passed the
+[real Incus storage/CLI job](https://github.com/SLktEx/Hacocoon/actions/runs/49043743736/job/150856008158).
+Ordinary `haco open --new` and `haco exec` ran a command with a 300-second quiet
+interval between markers and received the expected output and exit code 7. The call's monotonic
+elapsed time was **300.087 seconds**. The same fixture passed literal arguments,
+binary streams, real PTY editing/resizing, cancellation with exact execution
+absence, retained running Environment identity, stopped refusal and owned cleanup.
+The runner image was `ubuntu-26.04`, version `20261129.15.1`.
+
+This establishes five-minute offline execution on that disposable hosted Incus
+installation. Codex inference, human/AI handover, 15/30/60-minute execution,
+the user PC and 4/10/20 concurrent Environments remain unverified. The existing
+disconnect/cancellation contract is unchanged; no durable job manager or replay
+was added.
+
+### Artifact transport failure and recovery
+
+The same run's
+[standalone job](https://github.com/SLktEx/Hacocoon/actions/runs/49043743736/job/150856007923)
+passed native lifecycle and owned cleanup, then failed infrastructure artifact
+upload at `2026-12-13T00:07:20Z`: `CreateArtifact` returned `ECONNRESET`.
+That job and the initial workflow remain failures. Product success before upload
+does not satisfy the artifact/history evidence contract.
+
+One targeted rerun of that job
+([attempt 2](https://github.com/SLktEx/Hacocoon/actions/runs/49043743736/job/150860252464))
+passed lifecycle, cleanup and upload on the same source/merge and runner image
+version. Artifact `ci-substrate-incus-standalone-0-2` (`16647191071`, 530 bytes)
+was finalized at `2026-12-13T00:20:55Z`; its archive SHA256 is
+`22156498ca5c597cc33430e14d050d45fb7f51808491a2e687d9826fdab95c1d`.
+The worker differed, and the region changed from `eastus2` to `southcentralus`.
+This records recovered transport on the replacement runner, not a proven cause
+of the reset or a guarantee against recurrence. No timeout, assertion, permission
+or product behavior changed. Attempt-2 evidence reports successful dependencies
+but an unresolved historical failure and keeps the same-source gate failed.
+A new reviewed candidate must run all required gates; the retry alone does not
+authorize merging.
+
+<a id="installed-preview-timeout-recurrence"></a>
+## Installed access and recurring browser preview timeout
+
+On the same source/merge,
+[Windows access](https://github.com/SLktEx/Hacocoon/actions/runs/49043743765/job/150857185865)
+passed strict native SSH, parallel cold reconnect, actual VS Code Remote-SSH
+file read/write and terminal execution, local approval rendering, transfer and
+tunnel probes. Windows HTTP preview received the exact Workspace marker.
+The SSH fixture explicitly uses the guest's `root` account. These passes do not
+establish non-root Codex execution, shared file ownership or human/AI handover.
+The whole job nevertheless **failed** when the unchanged Edge headless process
+did not exit within 30 seconds. Its summary lists only `preview` as a desktop
+failure; primary execution and owned cleanup completed. The later tunnel probe
+passed, so its intermediate connection diagnostic does not identify the preview
+timeout's cause.
+
+The earlier `f43b9f7` record already contains the same deadline failure. The last
+passing #779 access job used Windows image `20261123.321.1`; this failure used
+`20261207.335.1`, with a different worker, provisioner and region. Their image
+inventories list different Edge patch versions, but this run did not record the
+executable's actual version or bounded stream state. This correlation does not
+establish a root cause. No preview retry or timeout relaxation was performed.
+Additional diagnostics must retain the original deadline, required marker/exit,
+failure result and exact cleanup; observations alone are not proof of a fix.
+
+The independent
+[installed reclamation job](https://github.com/SLktEx/Hacocoon/actions/runs/49043743765/job/150857185776)
+passed its public operation, resume, Host sentinel and detached Workspace/OCI/
+Snapshot restoration. Windows VHDX allocated bytes fell from 8,904,507,392 to
+5,767,168,000: **3,137,339,392 bytes reclaimed**. This differs from the job's
+Linux Btrfs-loop trim observations and is not compression, deduplication or
+user-PC performance evidence. These passes do not make the failed access job or
+Windows aggregate successful.
+
 <a id="incus-vm-hosted"></a>
 ## Optional Incus VM on GitHub-hosted Ubuntu
 

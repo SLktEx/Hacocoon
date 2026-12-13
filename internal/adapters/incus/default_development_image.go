@@ -129,8 +129,8 @@ func (p *BaseProvider) stopInitialDevelopmentImage(ctx context.Context, unit, op
 	if actual, err := p.TrustedHostIdentity(ctx); err != nil || actual != expectedHost {
 		return errors.Join(err, core.ErrCapabilityStale)
 	}
-	result, err := p.runner.Run(ctx, "incus", "exec", trustedHostName, "--project", p.project, "--", "/usr/bin/systemctl", "show", unit+".service", "--property=LoadState,ActiveState,Description,Transient")
-	if result.StdoutTruncated || len(result.Stdout) > 4096 {
+	result, err := p.runner.Run(ctx, "incus", "exec", trustedHostName, "--project", p.project, "--", "/usr/bin/systemctl", "show", unit+".service", "--all", "--no-pager", "--property=LoadState,ActiveState,Description,Transient")
+	if err != nil || result.ExitCode != 0 || result.StdoutTruncated || len(result.Stdout) > 4096 {
 		return core.ErrIncompatibleState
 	}
 	values := map[string]string{}
@@ -142,10 +142,15 @@ func (p *BaseProvider) stopInitialDevelopmentImage(ctx context.Context, unit, op
 		}
 		values[key] = value
 	}
-	if len(values) == 4 && values["LoadState"] == "not-found" && values["ActiveState"] == "inactive" {
+	_, descriptionPresent := values["Description"]
+	_, transientPresent := values["Transient"]
+	if len(values) != 4 || !descriptionPresent || !transientPresent {
+		return core.ErrIncompatibleState
+	}
+	if values["LoadState"] == "not-found" && values["ActiveState"] == "inactive" {
 		return core.ErrNotFound
 	}
-	if err != nil || result.ExitCode != 0 || len(values) != 4 || values["LoadState"] != "loaded" || values["Description"] != "Hacocoon initial image "+operation || values["Transient"] != "yes" {
+	if values["LoadState"] != "loaded" || values["Description"] != "Hacocoon initial image "+operation || values["Transient"] != "yes" {
 		return core.ErrIncompatibleState
 	}
 	switch values["ActiveState"] {
@@ -166,7 +171,7 @@ func initialDevelopmentBuildResult(output host.Result, runErr error) (basebuild.
 	var result basebuild.Result
 	decoder := json.NewDecoder(bytes.NewBufferString(output.Stdout))
 	decoder.DisallowUnknownFields()
-	if output.StdoutTruncated || len(output.Stdout) > 64<<10 || decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.Execution != nil {
+	if output.StdoutTruncated || len(output.Stdout) > 64<<10 || decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.Base.Name == "" || result.Execution != nil {
 		return basebuild.Result{}, errors.Join(core.ErrRecoveryRequired, runErr)
 	}
 	if runErr != nil || output.ExitCode != 0 {

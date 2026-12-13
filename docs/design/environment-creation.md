@@ -23,8 +23,8 @@ an explicit Image. Both commands use the canonical Environment lifecycle. Only
 headless use; with it, `--json` returns Environment metadata.
 
 `haco image default` displays the reference; `haco image default IMAGE` validates
-and saves an existing Image. Initial Host setup downloads `haco/ubuntu-26.04` and
-sets it only when no preference exists. The protected Environment JSON catalog
+and saves an existing Image. Initial Host setup prepares the managed OpenSSH Base
+and selects it only when no preference exists. The protected Environment JSON catalog
 stores `default_image` and `last_opened`. These are references, not new resource
 types. Existing Environment revisions never change when the preference changes.
 
@@ -33,6 +33,70 @@ Catalog version 17 adds these references and ownership fields. Version 16 upgrad
 without changing existing Environment lifetimes. Existing installations with no
 default can run setup or `haco image default IMAGE`; old binaries reject the new
 catalog rather than discarding its fields.
+
+## Initial Image preparation
+
+After the normal trusted Host and tooling are ready, setup builds the shipped
+`ubuntu-26.04-openssh` recipe through the ordinary `haco base build` CLI inside
+that Host. The existing nested Packer worker exports an image and uses canonical
+controller archive import, publication and cleanup. Physical Host code never
+evaluates HCL. Build-time downloads use the trusted Host's normal network; setup
+does not add Environment Policy rules or change default deny. This first build
+requires network access, storage and time within the existing 15-minute setup
+budget. Explicit Packer builds retain their separate, uncapped default duration.
+
+The resulting Image includes `sshd` before an ordinary Environment starts, so its
+first SSH setup needs no package download. The recipe's other tools retain their
+existing [managed OCI requirements](persistent-oci-store.md). Raw `haco/ubuntu-*`
+sources and explicitly selected custom Images keep their existing behavior.
+Existing defaults, including old raw-image defaults, are preserved. Changing a
+default never upgrades an existing Environment's pinned revision.
+
+One private receipt under the controller root's `initial-image/` directory records
+the Host incarnation, shipped recipe digest, random operation, Image name and
+result. The name is `ubuntu-26.04-openssh-<operation>`; the shared recipe name is
+not overwritten. Setup accepts only a ready result with an immutable revision,
+confirmed canonical cleanup and matching native Image inspection. The preference
+write is atomic and preserves an operator choice made while the build ran.
+A confirmed receipt can be reused after preference persistence fails or the build
+Host is recreated; an unknown, failed, altered or replaced result never rebuilds
+automatically. The receipt contains no child output or credentials.
+
+Cancellation targets only the recorded transient unit in the same owned Host.
+The machine-readable `systemctl show` properties must confirm its load state,
+description and transient identity before stop. See upstream
+[property semantics](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html)
+and [systemctl show](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html).
+The build runtime is the remaining setup budget minus a 60-second reserve.
+After cancellation, cleanup and result collection may continue for up to 60 seconds
+beyond the caller's deadline; the outer unit allows 45 seconds for the CLI's existing
+exact-Packer-worker cancellation. Loss of the controller or result pipe remains
+recovery-required, not proof that the worker or publication disappeared.
+
+### Initial Image recovery
+
+After `default_image_build` fails, inspect `haco doctor` and the setup request in
+the controller journal. From a controller-authorized management terminal run:
+
+```bash
+haco image list --all --json
+haco image inspect IMAGE
+```
+
+Replace `IMAGE` with the exact operation's name. If normal Windows Host entry is
+blocked by setup, explicit `wsl -d Hacocoon -- haco image list --all --json` runs
+the same controller-backed read on the dedicated Physical Host. Do not copy or
+delete ownership records to force another automatic attempt.
+
+An administrator can correlate the private initialization receipt (by default
+`/var/lib/hacocoon/initial-image/result.json`) with the exact
+[Packer receipt and retained import builder](packer-base-builds.md#results-and-failure).
+Check any recorded worker and import outcome before another build. If publication
+and cleanup are confirmed, select that existing Image with `haco image default IMAGE`
+and rerun `haco setup`. If no usable Image exists, resolve the retained operation
+through the existing trusted-Host Packer recovery procedure, then deliberately
+build a new named Image and select it. No automatic rollback, guessed deletion or
+Policy relaxation is part of recovery. Rationale: [ADR 0116](../adr/0116-initial-development-image.md).
 
 ## Workspace ownership and Volumes
 

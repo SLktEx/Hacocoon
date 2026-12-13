@@ -20,7 +20,7 @@ import (
 // operation or changes the operator's user customization recipe.
 type InitialImage struct {
 	Root, Digest string
-	Name         core.BaseName
+	Name         core.BaseName // Prefix for a new operation-specific name, not a shared alias.
 	Identity     func(context.Context) (string, error)
 	Build        func(context.Context, string, string, core.BaseName) (basebuild.Result, error)
 	Inspect      func(context.Context, core.BaseName) (core.BaseInfo, error)
