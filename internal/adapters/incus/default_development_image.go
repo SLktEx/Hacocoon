@@ -18,7 +18,9 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/host/setup"
 )
 
-const developmentImageName = core.BaseName("ubuntu-26.04-openssh")
+// Keep the full operation ID while fitting Incus's 64-byte native alias limit
+// after PublishBase adds builtBasePrefix. The shipped recipe name is unchanged.
+const developmentImageName = core.BaseName("ubuntu-26.04-ssh")
 const initialImageCleanupTimeout = 60 * time.Second
 
 // EnsureDevelopmentImage runs only after normal Host setup. Packer still runs

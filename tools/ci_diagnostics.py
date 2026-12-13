@@ -192,9 +192,11 @@ def packer_result(value):
     base = value.get("base", {})
     if not isinstance(builder, str) or not re.fullmatch(r"haco-packer-[a-f0-9]{32}", builder):
         return {"state": "not_recorded"}
+    # Observe retained receipts from the earlier prefix without authorizing replay.
     if (not isinstance(instance, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", instance)
             or not isinstance(operation, str) or not re.fullmatch(r"[a-f0-9]{32}", operation)
-            or not isinstance(base, dict) or base.get("name") != "ubuntu-26.04-openssh-" + operation):
+            or not isinstance(base, dict) or base.get("name") not in
+            ("ubuntu-26.04-ssh-" + operation, "ubuntu-26.04-openssh-" + operation)):
         return invalid
 
     def run(args, limit):

@@ -48,6 +48,20 @@ func initialDevelopmentName() core.BaseName {
 	return core.BaseName(string(developmentImageName) + "-" + initialImageTestOperation)
 }
 
+func TestInitialDevelopmentImageNameFitsNativeAlias(t *testing.T) {
+	name := initialDevelopmentName()
+	if !basebuild.NamePattern.MatchString(string(name)) || !strings.HasSuffix(string(name), "-"+initialImageTestOperation) {
+		t.Fatalf("initial Image must preserve its complete operation identity: %q", name)
+	}
+	// PublishBase adds this prefix before imageAliasesPost validates the name.
+	// Incus shared/validate.IsAPIName limits the full native alias to 64 bytes:
+	// https://github.com/lxc/incus/blob/v7.0.2/shared/validate/validate.go
+	alias := builtBasePrefix + string(name)
+	if len(alias) > 64 {
+		t.Fatalf("initial Image alias is %d bytes; Incus permits at most 64", len(alias))
+	}
+}
+
 func initialDevelopmentOutput() host.Result {
 	data, _ := json.Marshal(basebuild.Result{Base: core.BaseInfo{Name: initialDevelopmentName(), Revision: core.BaseRevision("sha256:" + strings.Repeat("a", 64))}, State: "ready"})
 	return host.Result{Stdout: string(data)}

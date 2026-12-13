@@ -54,8 +54,10 @@ default never upgrades an existing Environment's pinned revision.
 
 One private receipt under the controller root's `initial-image/` directory records
 the Host incarnation, shipped recipe digest, random operation, Image name and
-result. The name is `ubuntu-26.04-openssh-<operation>`; the shared recipe name is
-not overwritten. Setup accepts only a ready result with an immutable revision,
+result. The name is `ubuntu-26.04-ssh-<operation>` and retains the full 32-digit
+hexadecimal operation ID. With the adapter's `hacocoon-base-` prefix, the native
+alias is 63 bytes, within [Incus's 64-byte limit](https://github.com/lxc/incus/blob/v7.0.2/shared/validate/validate.go).
+The shared recipe name is not overwritten. Setup accepts only a ready result with an immutable revision,
 confirmed canonical cleanup and matching native Image inspection. The preference
 write is atomic and preserves an operator choice made while the build ran.
 A confirmed receipt can be reused after preference persistence fails or the build

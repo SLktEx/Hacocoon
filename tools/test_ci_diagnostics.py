@@ -204,7 +204,7 @@ class PackerDiagnosticsTests(unittest.TestCase):
     identity = "a" * 32
     operation = "b" * 32
     instance = "12345678-1234-1234-1234-123456789abc"
-    base = "ubuntu-26.04-openssh-" + operation
+    base = "ubuntu-26.04-ssh-" + operation
 
     def setUp(self):
         namespace = {"__name__": "receipt_test"}
@@ -304,17 +304,21 @@ class PackerDiagnosticsTests(unittest.TestCase):
 
     def test_outer_observation_requires_same_owned_host_and_exact_builder(self):
         projected = {"state": "observed", "receipt_state": "artifact-ready", "build_stage": "import"}
-        for mode, state, expected_calls in (("same", "observed", 5), ("foreign", "ownership_unconfirmed", 2),
+        for mode, state, expected_calls in (("same", "observed", 5), ("previous-prefix", "observed", 5),
+                                             ("foreign", "ownership_unconfirmed", 2),
                                              ("changed", "ownership_unconfirmed", 5), ("private", "invalid", 5),
                                              ("oversized", "invalid", 3), ("failed", "invalid", 3)):
             calls = []
+            value = self.initial()
+            if mode == "previous-prefix":
+                value["base"]["name"] = "ubuntu-26.04-openssh-" + self.operation
             def run(args, *, stdout, stderr, timeout):
                 calls.append(args)
                 self.assertEqual(timeout, 10)
                 self.assertEqual(stderr, subprocess.DEVNULL)
                 if args[1] == "exec":
                     self.assertEqual(args[2:9], ["haco-host", "--project", "hacocoon", "--", "/usr/bin/python3", "-I", "-c"])
-                    self.assertEqual(args[9:], [PACKER_RECEIPT_READER, self.identity, self.base])
+                    self.assertEqual(args[9:], [PACKER_RECEIPT_READER, self.identity, value["base"]["name"]])
                     payload = dict(projected, private="private") if mode == "private" else projected
                     stdout.write(b" " * 4097 if mode == "oversized" else json.dumps(payload).encode())
                     return subprocess.CompletedProcess(args, 1 if mode == "failed" else 0)
@@ -326,12 +330,14 @@ class PackerDiagnosticsTests(unittest.TestCase):
                     stdout.write(current.encode())
                 return subprocess.CompletedProcess(args, 0)
             with self.subTest(mode=mode), patch("subprocess.run", side_effect=run):
-                result = packer_result(self.initial())
+                result = packer_result(value)
                 self.assertEqual(result["state"], state)
                 self.assertEqual(len(calls), expected_calls)
                 self.assertNotIn("private", json.dumps(result))
         for key, bad in (("builder", ""), ("builder", "build-" + self.identity), ("instance", "../private"),
-                         ("operation", "../private"), ("base", {"name": "foreign"})):
+                         ("operation", "../private"), ("base", {"name": "foreign"}),
+                         ("base", {"name": "ubuntu-26.04-ssh-" + "c" * 32}),
+                         ("base", {"name": "foreign-" + self.operation})):
             value = self.initial()
             value[key] = bad
             with patch("subprocess.run") as run:

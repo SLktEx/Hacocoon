@@ -46,7 +46,9 @@ setup期限内に収まる時間が必要です。明示的なPacker buildの既
 既存の既定設定は保持します。既定変更によって既存Environmentの固定revisionは更新しません。
 
 controller rootの`initial-image/`配下にある非公開receiptへHost実体・同梱レシピdigest・
-ランダムな操作ID・Image名・結果を保存します。名前は`ubuntu-26.04-openssh-<operation>`とし、
+ランダムな操作ID・Image名・結果を保存します。名前は`ubuntu-26.04-ssh-<operation>`とし、
+16進32桁の操作ID全体を保持します。adapterの接頭辞`hacocoon-base-`を付けたnative aliasは
+63 bytesで、[Incusの64 bytes上限](https://github.com/lxc/incus/blob/v7.0.2/shared/validate/validate.go)に収まります。
 共通のレシピ名を上書きしません。ready結果、immutable revision、共通処理の後始末、
 native Image検査の一致を確認した場合だけ受理します。既定値の書込みは原子的で、
 build中に利用者が選んだ設定を保持します。公開を確認したreceiptは設定保存失敗後や

@@ -370,9 +370,27 @@ duration does not establish acceptance; see the
 [recorded native result](../status/acceptance-evidence.md#persistent-exec-duration).
 The fixture accepts up to 86400 seconds, independently of the
 caller's CI/runtime budget. It creates and removes only its own disposable
-Environment under the existing ownership checks. This is an offline command
+Environments under the existing ownership checks. This is an offline command
 probe; Codex inference and a user's Windows/WSL installation require separate
 acceptance.
+
+The same fixture subsequently expands through one, two and four independent
+Environments using `open --new` and ordinary `exec -i`. Each command writes a
+different value to the same relative Workspace filename and waits for input;
+none is released until all four have returned their exact readiness receipt.
+It requires four overlapping commands, exit 17, distinct Workspace/runtime
+identities, retained data after stop/start, unchanged baseline records and owned
+cleanup. The exercise shares a three-minute observation budget; child cleanup
+shares 30 seconds before kill and 10 seconds for collection, followed by a separate
+90-second Environment-cleanup reserve. The existing command helper can still use
+its bounded local-process cleanup after an invocation timeout; no outer CI limit
+changes. Expansion stops with a failed check below a 2 GiB whole-host available
+memory reserve. Fixed JSON observations distinguish fixture Environment count,
+complete inventory count and command count, and report create/start/stop timings
+and whole-host memory. These are offline commands with zero Codex inference;
+they do not measure per-Environment RAM/CPU, disk savings, Git branch handover,
+large builds or 10/20-environment capacity. Native acceptance requires an actual
+passing run; adding the fixture or passing its observation unit tests is insufficient.
 
 ## Daily Environment inspection
 

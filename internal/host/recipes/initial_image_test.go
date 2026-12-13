@@ -132,6 +132,15 @@ func TestInitialImageRefusesUnknownAndFailedIntentWithoutReplay(t *testing.T) {
 			if err != nil || string(after) != string(data) {
 				t.Fatal("uncertain receipt changed", err)
 			}
+			// A newer shipped prefix must not replay or rewrite the old intent.
+			f.service.Name = "renamed-ssh-base"
+			if name, err := f.service.Prepare(context.Background()); name != "" || !errors.Is(err, core.ErrRecoveryRequired) || f.builds != 0 {
+				t.Fatal("changed prefix replayed an uncertain build", name, err, f.builds)
+			}
+			after, err = os.ReadFile(filepath.Join(f.service.Root, "result.json"))
+			if err != nil || string(after) != string(data) {
+				t.Fatal("changed prefix rewrote the uncertain receipt", err)
+			}
 		})
 	}
 }
