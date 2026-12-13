@@ -20,6 +20,9 @@ func (p snapshotImagePlan) validate() error {
 	return p.Rootfs.validate()
 }
 func (r *Runtime) checkSnapshotImageName(ctx context.Context, plan snapshotImagePlan) error {
+	if err := ValidateBasePublicationName(core.BaseName(plan.Name)); err != nil {
+		return err
+	}
 	p := &BaseProvider{Runtime: r}
 	aliases, err := p.baseAliases(ctx)
 	if err != nil {
@@ -33,6 +36,9 @@ func (r *Runtime) checkSnapshotImageName(ctx context.Context, plan snapshotImage
 	return nil
 }
 func (r *Runtime) createSnapshotImage(ctx context.Context, plan snapshotImagePlan) error {
+	if err := ValidateBasePublicationName(core.BaseName(plan.Name)); err != nil {
+		return err
+	}
 	if err := r.verifySnapshotRootfs(ctx, plan.Rootfs); err != nil {
 		return err
 	}

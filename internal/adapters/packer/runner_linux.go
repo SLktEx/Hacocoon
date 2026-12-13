@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SLktEx/Hacocoon/internal/adapters/incus"
 	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
 	"github.com/SLktEx/Hacocoon/internal/core"
 )
@@ -30,6 +31,9 @@ func Build(ctx context.Context, template basebuild.PackerTemplate, request baseb
 	name := request.Name
 	if template.Validate() != nil || request.Validate() != nil || request.Artifact != nil || client == nil {
 		return result, core.ErrInvalidArgument
+	}
+	if err := incus.ValidateBasePublicationName(name); err != nil {
+		return result, err
 	}
 	var nonce [16]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
