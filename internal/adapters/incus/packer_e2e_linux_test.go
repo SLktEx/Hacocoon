@@ -36,6 +36,10 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 	if os.Getenv("HACO_E2E_PACKER") != "1" {
 		t.Skip("set HACO_E2E_PACKER=1 with Incus and candidate companions")
 	}
+	detachedDriver, driverErr := resolveManagedDockerDetachedDriver(os.Getenv("HACO_E2E_DOCKER_DETACHED_DRIVER"))
+	if driverErr != nil {
+		t.Fatal(driverErr)
+	}
 	binary := os.Getenv("HACO_E2E_SNAPSHOT_CLI")
 	if os.Geteuid() != 0 || binary == "" {
 		t.Fatal("root and candidate CLI/companions required")
@@ -103,6 +107,7 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 	}
 	guest("/usr/local/bin/packer", "version")
 	guest("/usr/bin/incus", "query", "/1.0")
+	seedIdentity := packerFixturePluginSeed(t, guest)
 	// Product setup may have an installed controller endpoint. An independent
 	// fixture endpoint keeps test Bases out of that user's authoritative catalog.
 	provider, err := NewSandboxProvider(r)
@@ -110,6 +115,7 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 	envs := workspace.New(provider, store)
 	service := &basebuild.Service{Environments: envs}
 	server := control.NewServer()
+	must(controlapi.RegisterExec(server, envs))
 	must(controlapi.RegisterBaseImport(server, func(ctx context.Context, input io.Reader, req basebuild.ImportRequest) (basebuild.Result, error) {
 		return service.Import(ctx, req, input, directory)
 	}))
@@ -150,7 +156,7 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 		return result
 	}
 	first := build()
-	t.Log("PASS real packer init/plugin download/load/validate/build, shell script, nested image/export, controller stream/import/publication")
+	t.Log("PASS real packer verified local plugin install/init/load/validate/build, shell script, nested image/export, controller stream/import/publication")
 	work := core.NewTemporaryWorkspace()
 	env, err := envs.Create(ctx, core.EnvironmentSpec{Name: "packer-verify", Base: base, TemporaryWorkspace: &work, SkipDefaultResource: true})
 	must(err)
@@ -180,6 +186,9 @@ print("clean")`)
 		if strings.TrimSpace(output) != "clean" {
 			t.Fatal("nested resources remain")
 		}
+		if packerFixturePluginSeed(t, guest) != seedIdentity {
+			t.Fatal("build changed the verified shared plugin seed")
+		}
 	}
 	clean()
 	// Rebuild a different rootfs to prove immutable provenance and pointer move.
@@ -202,6 +211,7 @@ print("clean")`)
 		t.Fatal("new Env did not resolve new revision")
 	}
 	clean()
+	t.Log("PASS two normal builds clean independent operation plugin directories and retain the same verified seed")
 	manager := &basemanage.Service{Backend: provider.BaseProvider, Catalog: store}
 	originalHCL, err := filepath.Abs(filepath.Join(contextDirectory, "base.pkr.hcl"))
 	must(err)
@@ -241,7 +251,7 @@ print("clean")`)
 	}
 	must(envs.DeleteTemporary(ctx, env.Name, work))
 	must(envs.DeleteTemporary(ctx, next.Name, nextWork))
-	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, projectInputs)
+	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, binary, socket, detachedDriver, projectInputs)
 	images, err := manager.List(ctx)
 	must(err)
 	for _, image := range images {
@@ -253,6 +263,32 @@ print("clean")`)
 	// Keep the exactly named outer fixture for provider diagnostics; it contains
 	// no user data. Successful-build resources and imported Bases are gone;
 	// failed-attempt receipts and their exact nested resources remain diagnosable.
+}
+
+// Normal setup must supply the verified seed. This observer installs nothing;
+// successful builds independently remove their private plugin directories.
+func packerFixturePluginSeed(t *testing.T, guest func(...string) string) string {
+	t.Helper()
+	result := strings.TrimSpace(guest("/usr/bin/python3", "-I", "-c", `import hashlib, os, stat
+path="/var/cache/hacocoon/host-tooling/packer-plugin-incus-v1.0.5"
+directory=os.lstat(path)
+assert stat.S_ISDIR(directory.st_mode) and directory.st_uid == directory.st_gid == 0
+assert stat.S_IMODE(directory.st_mode) == 0o700
+fd=os.open(path+"/packer-plugin-incus_v1.0.5_x5.0_linux_amd64", os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+with os.fdopen(fd,"rb") as stream:
+    info=os.fstat(stream.fileno())
+    assert stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    assert info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == 0o500
+    assert info.st_size == 23687168
+    data=stream.read(info.st_size+1)
+    assert len(data) == info.st_size
+    assert hashlib.sha256(data).hexdigest() == "3c864ca1998153fde82b7949e362d2329989793f3c40e46d63c94ec8b7032c46"
+    identity=(info.st_dev,info.st_ino,info.st_mtime_ns,info.st_ctime_ns)
+    print(hashlib.sha256(repr(identity).encode()).hexdigest())`))
+	if _, err := hex.DecodeString(result); err != nil || len(result) != 64 {
+		t.Fatal("invalid fixed plugin seed observation")
+	}
+	return result
 }
 
 // Both successful and negative calls capture the same bounded execution result

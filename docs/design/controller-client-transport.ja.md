@@ -325,6 +325,16 @@ BaselineはUnix domain ソケット上の通常のGo buffered 転送です。Loc
 削除と共通のlifecycle lockを実行終了まで保持します。停止中は失敗し、自動起動しません。
 切断時はコマンドを中断しますがEnvironmentを削除・停止しません。
 
+呼び出した CLI の終了後も続けたい処理には、guest 管理者が既存の
+[managed Docker の detached 経路](persistent-oci-store.md#detached-workload-caller-lifetime)
+を利用できます。完全な container ID・名前・所有者 label を確認し、別の呼出しから
+状態・stdout/stderr・終了コード・Workspace 成果物を回収します。Docker wait の caller
+を取り消すことと、その container を停止することは別の操作です。実機 fixture は短い
+ready/release の応答で寿命を分離し、UID 1000・network none・管理 socket 非共有を保ちます。
+同じ Environment の lock を保持した wait は、次の exec より先に取り消します。
+150 秒超の detached 実時間や AI 推論を実証せず、ジョブ API や自動再開も追加しません。
+詳しい契約と実機検証の範囲は上記の owning design を参照してください。
+
 実行開始後にローカルで中止を確認した場合、同時に返された通信エラーや実行結果よりも
 CLIの終了値130を優先します。ローカルの中止がなければ、コマンドの終了値と通常の
 エラーをそのまま扱います。

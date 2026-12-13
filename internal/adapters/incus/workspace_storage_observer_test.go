@@ -11,9 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SLktEx/Hacocoon/internal/core"
 	gitrepo "github.com/SLktEx/Hacocoon/internal/git"
+	"github.com/SLktEx/Hacocoon/internal/host"
 	"golang.org/x/sys/unix"
 )
 
@@ -27,6 +29,73 @@ func TestWorkspaceMeasurementSizeIsExplicitAndBounded(t *testing.T) {
 		if _, err := workspaceMeasurementFileBytes(input); err == nil {
 			t.Fatalf("accepted unsupported payload size %q", input)
 		}
+	}
+}
+
+func TestWorkspaceMeasurementPayloadCommandDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		bytes   int64
+		write   bool
+		timeout time.Duration
+	}{
+		{"default_write", 0, true, time.Minute},
+		{"8MiB_write", 8 << 20, true, time.Minute},
+		{"1GiB_write", 1 << 30, true, time.Minute},
+		{"10GiB_write", 10 << 30, true, 2 * time.Minute},
+		{"10GiB_observation", 10 << 30, false, time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started := time.Now()
+			runner := &fakeRunner{run: func(ctx context.Context, _ int, _ string, _ []string) (host.Result, error) {
+				deadline, ok := ctx.Deadline()
+				if !ok || deadline.Before(started.Add(tc.timeout)) || deadline.After(time.Now().Add(tc.timeout)) {
+					t.Fatalf("command deadline %v, want bounded %v from call", deadline, tc.timeout)
+				}
+				return host.Result{Stdout: "complete"}, nil
+			}}
+			m := workspaceStorageObserver{t: t, ctx: context.Background(), runtime: New(runner), fileBytes: tc.bytes}
+			var output string
+			if tc.write {
+				output = m.commandWithTimeout(m.payloadWriteTimeout(), "incus", "exec", "owned")
+			} else {
+				output = m.command("incus", "query", "owned")
+			}
+			if output != "complete" || len(runner.calls) != 1 {
+				t.Fatal("measurement command result changed")
+			}
+		})
+	}
+}
+
+func TestWorkspaceMeasurementPayloadCommandKeepsParentContext(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		name := "remaining_deadline"
+		if canceled {
+			name = "cancellation"
+		}
+		t.Run(name, func(t *testing.T) {
+			deadline := time.Now().Add(30 * time.Second)
+			ctx, cancel := context.WithDeadline(context.Background(), deadline)
+			defer cancel()
+			if canceled {
+				cancel()
+			}
+			runner := &fakeRunner{run: func(ctx context.Context, _ int, _ string, _ []string) (host.Result, error) {
+				if got, ok := ctx.Deadline(); !ok || !got.Equal(deadline) {
+					t.Fatal("payload command escaped the remaining parent deadline")
+				}
+				if canceled && !errors.Is(ctx.Err(), context.Canceled) {
+					t.Fatal("payload command lost parent cancellation")
+				}
+				return host.Result{}, nil
+			}}
+			m := workspaceStorageObserver{t: t, ctx: ctx, runtime: New(runner), fileBytes: 10 << 30}
+			m.commandWithTimeout(m.payloadWriteTimeout(), "incus", "exec", "owned")
+			if len(runner.calls) != 1 {
+				t.Fatal("expected exactly one command, without replay")
+			}
+		})
 	}
 }
 

@@ -337,6 +337,13 @@ holds the canonical lifecycle lock until execution ends. Stopped Environments
 fail without automatic start. Disconnect cancels the command; it does not stop
 or delete the Environment.
 
+For work whose lifetime must outlast the calling CLI, a guest administrator can
+use the existing [managed Docker detached path](persistent-oci-store.md#detached-workload-caller-lifetime).
+Subsequent calls observe the exact container and recover its output. Canceling a
+Docker wait caller and stopping that container are separate operations. The native
+fixture uses a short ready/release handshake; it does not establish a detached
+duration over 150 seconds or AI inference, and adds no job API or automatic resume.
+
 Once execution starts, observed local cancellation takes CLI exit-code 130
 precedence over a racing transport error or process result. Without local
 cancellation, the command retains its process exit status and ordinary errors.

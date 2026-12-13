@@ -205,8 +205,12 @@ fixture consumers through Incus. Stopped consumers remain stopped. Identity,
 generation, attachment and pause state are checked again before physical reads
 and resume. Unexpected state or failed observation retains the fixture, including
 paused instances, rather than guessing cleanup. Each sampling phase is bounded
-by two minutes and each command by one minute; fixed payload files must be
-regular, single-link and exactly the selected size. Hashing streams through a
+by two minutes and observation commands by one minute. Only the selected 10 GiB
+payload's guest `dd` command may use the existing two-minute write-operation
+budget; capacity admission, lifecycle locks and ownership checks consume the
+same parent budget, so the command cannot outlive its remaining time. The 8 MiB
+and 1 GiB writes and other guest commands retain their one-minute limit. Fixed
+payload files must be regular, single-link and exactly the selected size. Hashing streams through a
 small buffer, rejects per-file bounds above 10 GiB and checks cancellation between
 reads. The overall 45-minute fixture, 55-minute test-runner and 65-minute native
 job budgets remain unchanged; exceeding a deadline fails the attempt. Nothing modifies

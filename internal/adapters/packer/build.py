@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import socket
@@ -22,6 +23,46 @@ OWNER = "user.hacocoon.packer-build"
 ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
        "HOME": "/root", "LANG": "C.UTF-8", "CHECKPOINT_DISABLE": "1",
        "PACKER_NO_COLOR": "1", "INCUS_SOCKET": "/var/lib/incus/unix.socket"}
+INCUS_PLUGIN_SEED = Path("/var/cache/hacocoon/host-tooling/packer-plugin-incus-v1.0.5")
+INCUS_PLUGIN_BINARIES = {
+    "amd64": (23687168, "3c864ca1998153fde82b7949e362d2329989793f3c40e46d63c94ec8b7032c46"),
+    "arm64": (22872064, "8c998f849f915688174416c859c4eba933d9d0ab456bcaeb4fa281ba25f9c79e"),
+}
+
+
+def incus_plugin_bytes():
+    """Read the fixed seed through verified directories, without following links."""
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+    size, digest = INCUS_PLUGIN_BINARIES[arch]
+    directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in INCUS_PLUGIN_SEED.parts[1:]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+            info = os.fstat(directory)
+            if info.st_uid != 0 or info.st_mode & 0o022:
+                raise ValueError("unsafe Incus plugin seed ancestor")
+        info = os.fstat(directory)
+        if info.st_gid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("unsafe Incus plugin seed directory")
+        name = "packer-plugin-incus_v1.0.5_x5.0_linux_" + arch
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(before.st_mode) or before.st_uid != 0 or before.st_gid != 0 or
+                    before.st_nlink != 1 or stat.S_IMODE(before.st_mode) != 0o500 or before.st_size != size):
+                raise ValueError("unsafe Incus plugin seed file")
+            data = stream.read(size + 1)
+            after = os.fstat(stream.fileno())
+            stable = ("st_dev", "st_ino", "st_uid", "st_gid", "st_mode", "st_nlink",
+                      "st_size", "st_mtime_ns", "st_ctime_ns")
+            if (any(getattr(before, key) != getattr(after, key) for key in stable) or
+                    len(data) != size or hashlib.sha256(data).hexdigest() != digest):
+                raise ValueError("Incus plugin seed checksum differs")
+            return data
+    finally:
+        os.close(directory)
 
 
 def trusted_host():
@@ -110,6 +151,26 @@ class Build:
         if result["name"] != self.value["project"] or result["config"].get(OWNER) != self.value["id"]:
             raise ValueError("project ownership changed")
 
+    def install_incus_plugin(self):
+        try:
+            data = incus_plugin_bytes()
+        except (OSError, ValueError, KeyError) as error:
+            message = ("Incus plugin seed missing; complete normal haco setup before a new build"
+                       if isinstance(error, FileNotFoundError) else "Incus plugin seed verification failed")
+            self.record(execution={"exit_code": -1, "stdout": "", "stderr": message,
+                                   "stdout_truncated": False, "stderr_truncated": False})
+            raise ValueError(message) from None
+        # --path executes describe. Execute only this exclusive verified copy,
+        # never the shared seed pathname or a caller-supplied plugin directory.
+        target = self.directory / "tmp" / "incus-plugin"
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.run("/usr/local/bin/packer", "plugins", "install", "--path", str(target),
+                 "github.com/bketelsen/incus")
+
     def prepare(self, template):
         trusted_host()
         self.directory.mkdir(mode=0o700)
@@ -139,6 +200,8 @@ class Build:
                 stream.write(data)
         for stage in ("fmt", "init", "validate"):
             self.record(stage=stage)
+            if stage == "init":
+                self.install_incus_plugin()
             self.run("/usr/local/bin/packer", stage, ".", timeout=None)
         self.record(stage="project", state="recovery-required")
         self.run("incus", "project", "create", self.value["project"], "-c", OWNER + "=" + self.value["id"],

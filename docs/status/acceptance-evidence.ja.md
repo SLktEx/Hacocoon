@@ -6,6 +6,71 @@
 
 成功・失敗・スキップは試験構成に結び付けて読みます。同じ実行内の一部成功や後続の成功だけで、別の失敗原因が解決したとは判断しません。日々の実行ログを追記するのではなく、判断を変える証拠と未解決事項だけを更新します。
 
+<a id="pinned-plugin-detached-native"></a>
+## 固定plugin seedとDocker detachで確認した実機結果
+
+[#790](https://github.com/SLktEx/Hacocoon/pull/790)のsource
+`4c590e0ffca2f72f4011855d4f4f2852f0735100`、受入済みmain `c4225460`上の
+checked merge `9b8ba2640e06f944bfaf6e230f49dc8905a1d571`は、同じtree
+`758d25a009b5d73b9ab674e8e1a631344bf99ae3`です。
+以下の実機経路は成功しましたが、別の10 GiB snapshot試験が失敗したため、
+**このsource全体は未受入**です。
+
+| 実機経路 | 確認した結果 |
+| --- | --- |
+| 通常setup | [配布相当Ubuntu](https://github.com/SLktEx/Hacocoon/actions/runs/49076064925/job/150960276848)、[Core](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277266)、[Host coverage](https://github.com/SLktEx/Hacocoon/actions/runs/49076064880/job/150960276909)で固定seed実装を含む通常setupと初期Imageのbuild・設定保存が成功。CoreとHost coverageでは、その後のdefault読取り2回で初期Imageを再buildしていません。 |
+| Packer seed | [Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277301)で、通常buildを2回行い、各operation専用pluginディレクトリの削除後も同じ固定Incus plugin 1.0.5 seedを確認しました。実機はLinux AMD64です。存在しない版を要求する反例は引き続きinitで失敗し、以前のBaseとEnvironmentを保持しました。すべての外部通信がないことをpacket captureで確認した結果ではありません。 |
+| Docker detach | 同jobで**Hacocoon Environment 1個・Docker workload 3個・AI推論0件**を確認。オフラインのUID/GID 1000 workloadは起動caller終了後も確認でき、別の通常呼出しでstdout/stderr・終了17・成果物2個を回収しました。正確なwait callerの取消は130となり、同じcontainer ID/StartedAtで処理を保持。明示停止のworkload終了は23で、sentinelは不変、正確なcontainer ID 3個の削除も確認しました。 |
+| 自己ビルド成果物 | 同jobでchecked mergeのsourceをbuildし、core試験24イベントが成功。Environment停止・再開とDockerの明示起動後もbinaryと試験receiptのhash・UID/GID 1000を保持しました。再開後の再build・再test、source編集、管理Gitの引継ぎは行っていません。 |
+
+Packer試験の**439.35秒**は試験全体の時間で、detached workloadの実行時間ではありません。
+短いready/release応答では、150秒超のdetach処理、任意のSIGKILL、通信切断からの復帰、
+自動再接続・再実行、Codex推論は実証していません。通常の`haco exec`は接続喪失で取消される
+同期実行のままで、この継続はDocker既存の寿命管理を使います。workloadへ管理socketや
+認証情報を渡していません。
+
+[10 GiB snapshot job](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277225)は、
+44 GiBの空き容量条件を通過後、容量ログの約60.101秒後に`writePayload`呼出しで失敗しました。
+結果は汎用Incusコマンドの`exit=-1 / runner_error=true`で、`dd`と所有確認queryの区別、
+型付きdeadlineエラー、I/O原因までは分かりません。このsourceで完了した10 GiB payload・hash・CoWの
+結果は得ていません。失敗したfixtureは保持し、汎用cleanupは想定外instanceの削除を拒否しました。
+記録したローカルcheckpoint `bbfdc89ac2778b8c1ba28784abc4f0520b82a5f7`の時点では、
+局所回帰と独立レビューのみを実施し、成功していました。この修正は既存の親期限内で
+固定10 GiB writerだけに120秒のコマンド枠を与えます。受入は新しいchecked sourceの結果で判断し、
+この修正や上記の成功を、失敗した`4c590e0f` runの成功へ読み替えません。
+
+<a id="current-practical-acceptance"></a>
+## 受入済みの初回開発・並列実行・自己ビルド
+
+[#786](https://github.com/SLktEx/Hacocoon/pull/786)のsource
+`a127de9774f876068348c446e5beef24432d3556`、
+`f9c8ce390dbe96747470c56baf5dc14b1aaa18cb`上のchecked merge
+`e003d1fda0a33d3fff52d98db37aeff86591df5b`は、全43 checkと全5 workflowが
+初回で成功しました。mainには`c4225460bc5e30285cbbe4d923c445264e18ac76`として統合し、
+source・checked merge・受入済みmainのtreeはいずれも
+`5b83bfea0f0dde748aa0c572e2b87fd1c8edb82b`です。
+後述する以前の候補の失敗記録は変更しません。
+
+| 実機での受入 | 確認した範囲と残る限界 |
+| --- | --- |
+| [Windows接続](https://github.com/SLktEx/Hacocoon/actions/runs/49069637533/job/150941022632) | 通常導入で既定Imageを準備し、Imageを明示しない環境作成と実SSHのファイル書込み・読取りが成功。初期Policyはdefault-denyでルール・保存済み承認がなく、Policy不変と所有資源の削除も確認しました。SSHはguest rootです。実VS Code 1.136.1での編集・端末操作は別のcustom-Base Environmentで成功したもので、同一所有者による人間・AIの引継ぎではありません。 |
+| [並列CLI実行](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941623) | 1/2/4/10/20の段階試験で、試験所有20 Environmentとbaseline 1個、保持中のオフラインコマンド20個、**AI推論0件**を確認。独立Workspace、隔離、データ保持、停止・再開、所有資源の削除が成功しました。Git branchは未計測です。軽いコマンドの結果から、Codexによる20件同時開発や100環境の容量は判断しません。 |
+| [DockerとHacocoon自己ビルド](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941623) | 管理guest内のDocker 29.10.2で、inner UID/GID 1000によるオフライン処理が成功。読み取り専用の追跡対象sourceとSDKから`haco`をbuildし、core試験24イベントが成功しました。Environment停止・再開とDockerの明示再起動後も成果物hash・所有者を保持し、Dockerが自動起動しないことを確認しました。build/test成果物の保持を確認したもので、再開後の再build・再testは実施していません。source編集やCodex推論も未実施です。 |
+| [10 GiBの管理Workspace](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941612) | 実10 GiB payloadのhashをsnapshot・復元・copy後も保持し、CoWの共有extent、独立delta、所有資源の削除が成功しました。ファイルの参照block、FIEMAP共有extent、pool全体のbacking割当量は別の測定です。圧縮・重複排除の削減量、環境単位の固有物理容量、Windowsへの容量返却、100 GiBの受入は示しません。 |
+
+長時間execの証拠は別source`42cb5c70db215c257f72342864d91880c61f6481`、
+checked merge`c33df793d8b731190362cc585294a1f579d6e5be`の結果です。
+[30分](https://github.com/SLktEx/Hacocoon/actions/runs/49056891518/job/150899035555)と
+[60分](https://github.com/SLktEx/Hacocoon/actions/runs/49056891518/job/150899035462)が成功し、
+単調時計による`haco exec`呼出し全体は**1800.142秒**と**3600.139秒**でした。
+終了コード7、取消・状態確認、所有資源の削除も確認しました。callerは接続を維持しており、
+このオフライン試験はcallerから独立したジョブ寿命や実AI開発の証明ではありません。
+
+後続の固定plugin seed・Docker detach経路は[限定した実機成功](#pinned-plugin-detached-native)を
+確認しましたが、その候補全体は未受入です。本人PC、Codex実推論、同一非rootの
+Workspace・branch・未commit状態の引継ぎ、v0.69.0正式公開は未検証または未完了です。
+hosted CIの成功でこれらを完了とは扱いません。
+
 <a id="initial-image-setup-failure"></a>
 ## 初期Image準備を通常導入へ組み込んだ候補の失敗
 
@@ -33,8 +98,8 @@ Go test workflowの11件も成功しましたが、lintではstaticcheckの2指�
 したがって、レシピ単体とcomponentの成功を通常導入の成功とは扱いません。
 この候補はmainへ統合せず、失敗したworkflowの無条件再実行もしていません。
 後続の診断候補は、検証済みの段階・理由・終了コード・バイト数・切捨て有無だけを残し、
-subprocessの非公開本文は出しません。通常の配布物による経路が実際に成功するまで、
-fresh default-denyの初回SSHは未検証です。
+subprocessの非公開本文は出しません。このsourceではfresh default-denyの初回SSHは
+未検証でした。後続の受入済みsourceは[上の節](#current-practical-acceptance)で区別して記録します。
 
 <a id="integrated-practical-acceptance"></a>
 ## mainへ統合したDocker・長時間実行・Windowsの受入

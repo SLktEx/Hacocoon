@@ -6,6 +6,77 @@ Status: recorded acceptance evidence. Except for explicitly marked local candida
 
 Read each pass, failure and skip within its fixture and candidate. A narrower or later pass does not establish the cause of a different failure. Maintain evidence that changes support decisions and unresolved limits here, rather than appending daily run logs.
 
+<a id="pinned-plugin-detached-native"></a>
+## Scoped native results for pinned plugin seed and Docker detach
+
+[#790](https://github.com/SLktEx/Hacocoon/pull/790) source
+`4c590e0ffca2f72f4011855d4f4f2852f0735100`, checked merge
+`9b8ba2640e06f944bfaf6e230f49dc8905a1d571` on accepted main `c4225460`,
+shares tree `758d25a009b5d73b9ab674e8e1a631344bf99ae3` with that checked merge.
+The following native paths passed, but **this source is not accepted overall**:
+the separate 10 GiB snapshot lane failed.
+
+| Native path | Confirmed result |
+| --- | --- |
+| Ordinary setup | [Packaged Ubuntu](https://github.com/SLktEx/Hacocoon/actions/runs/49076064925/job/150960276848), [Core](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277266) and [Host coverage](https://github.com/SLktEx/Hacocoon/actions/runs/49076064880/job/150960276909) completed normal setup with the pinned-seed implementation and initial Image build/write. Core and Host coverage each made two subsequent default reads without another initial build. |
+| Packer seed | The [Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277301) verified the same pinned Incus plugin 1.0.5 seed on Linux AMD64 after two normal builds, with each operation's private plugin directory removed. The unavailable-version negative case still failed at init and preserved the prior Base and Environment. This is not packet capture proving absence of every external request. |
+| Docker detach | The same job ran **one Hacocoon Environment, three Docker workloads and zero AI inferences**. Offline UID/GID 1000 workloads remained observable after the launching caller returned. Later ordinary calls recovered stdout/stderr, exit 17 and two artifacts. Canceling the exact wait caller returned 130 while the same container ID/StartedAt remained running; explicit stop returned workload exit 23, the sentinel remained unchanged, and three exact container IDs were removed. |
+| Self-build artifacts | The same job built the checked-merge source and passed 24 core test events. After Environment stop/start and explicit Docker startup, the binary and test receipt retained their hashes and UID/GID 1000. No rebuild/retest after restart, source editing or managed Git handover was performed. |
+
+The Packer fixture's **439.35 seconds** covers the whole fixture, not the detached
+workload's duration. The short ready/release handshake does not prove more than
+150 seconds of detached work, arbitrary SIGKILL, network-disconnect recovery,
+automatic reconnect/replay or Codex inference. Ordinary `haco exec` remains
+synchronous with cancellation on connection loss; this continuation uses Docker's
+existing lifecycle. Workloads receive no management socket or credentials.
+
+The [10 GiB snapshot job](https://github.com/SLktEx/Hacocoon/actions/runs/49076064895/job/150960277225)
+passed its 44 GiB capacity admission, then failed at the `writePayload` invocation
+about 60.101 seconds after the capacity log. The generic Incus command result was
+`exit=-1 / runner_error=true`: it does not distinguish the `dd` from an ownership
+query, expose a typed deadline error or identify an I/O cause. No completed
+10 GiB payload/hash/CoW result was obtained on this source. The failed fixture
+was retained and generic cleanup refused the unexpected instance.
+At recorded local checkpoint `bbfdc89ac2778b8c1ba28784abc4f0520b82a5f7`, only
+local regressions and independent review had run and passed. That patch scopes a
+120-second command budget to the fixed 10 GiB writer within its existing parent
+deadline. Acceptance must be decided on the new checked source; neither it nor
+the successful paths above can relabel the failed `4c590e0f` run.
+
+<a id="current-practical-acceptance"></a>
+## Accepted initial development, parallel execution and self-build
+
+[#786](https://github.com/SLktEx/Hacocoon/pull/786) source
+`a127de9774f876068348c446e5beef24432d3556`, checked merge
+`e003d1fda0a33d3fff52d98db37aeff86591df5b` on
+`f9c8ce390dbe96747470c56baf5dc14b1aaa18cb`, passed all 43 checks and all five
+workflows on attempt 1. It was merged as
+`c4225460bc5e30285cbbe4d923c445264e18ac76`; source, checked merge and accepted
+main share tree `5b83bfea0f0dde748aa0c572e2b87fd1c8edb82b`.
+This preserves the earlier candidate failures below.
+
+| Real acceptance | Confirmed scope and remaining limit |
+| --- | --- |
+| [Windows access](https://github.com/SLktEx/Hacocoon/actions/runs/49069637533/job/150941022632) | Ordinary installation prepared the default Image; implicit-default creation and native SSH file write/read passed with default-deny Policy, no initial rules or saved approvals, unchanged Policy and owned cleanup. SSH used guest root. Actual VS Code 1.136.1 editing and terminal use passed in a separate custom-Base Environment, not as a same-owner human/AI handover. |
+| [Parallel CLI execution](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941623) | The 1/2/4/10/20 stages reached 20 owned Environments plus one baseline Environment, 20 held offline commands and **zero AI inferences**. Independent Workspaces, isolation, retained data, stop/start and owned cleanup passed. Git branches were not measured. These light commands do not establish 20 simultaneous Codex developers or 100-Environment capacity. |
+| [Docker and Hacocoon self-build](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941623) | Offline workloads inside managed guest Docker 29.10.2 ran as UID/GID 1000. Read-only tracked source and SDK produced `haco` and passed the 24 core test events. Artifact hashes and ownership survived Environment stop/start and explicit Docker restart; Docker did not autostart. This establishes retention of build/test artifacts, with no rebuild or retest after restart; source editing and Codex inference were not exercised. |
+| [10 GiB managed Workspace](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941612) | A real 10 GiB payload retained its hash across snapshot/restore/copy; shared CoW extents, an independent delta and owned cleanup passed. Referenced file blocks, FIEMAP shared extents and whole-pool backing allocation are separate measurements. This does not quantify compression or deduplication savings, unique per-Environment physical usage, Windows capacity return or 100 GiB acceptance. |
+
+Separate sustained-exec evidence belongs to source
+`42cb5c70db215c257f72342864d91880c61f6481`, checked merge
+`c33df793d8b731190362cc585294a1f579d6e5be`:
+[30 minutes](https://github.com/SLktEx/Hacocoon/actions/runs/49056891518/job/150899035555)
+and [60 minutes](https://github.com/SLktEx/Hacocoon/actions/runs/49056891518/job/150899035462)
+passed with monotonic `haco exec` call durations of **1800.142** and **3600.139 seconds**,
+exit 7, cancellation/state checks and owned cleanup. The caller remained attached;
+these offline tests do not establish caller-independent job lifetime or real AI development.
+
+The subsequent pinned-plugin seed and detached-Docker paths have
+[scoped native passes](#pinned-plugin-detached-native), while that candidate remains
+unaccepted overall. The user's PC, actual Codex inference, same non-root
+Workspace/branch/dirty-state handover and formal v0.69.0 release remain unverified
+or incomplete. Hosted CI acceptance does not complete those outcomes.
+
 <a id="initial-image-setup-failure"></a>
 ## Initial Image setup integration failure
 
@@ -37,8 +108,8 @@ suggestions. Recipe acceptance and component success therefore do not establish
 normal setup integration. These failed workflows were not blindly rerun, and
 this candidate was not merged. A subsequent diagnostic candidate retains only
 validated phases, reasons, exit codes, byte counts and truncation flags; private
-subprocess text remains excluded. Fresh default-deny SSH remains unproven until
-the ordinary packaged path actually passes.
+subprocess text remains excluded. Fresh default-deny SSH was unproven on this
+source. The later accepted source is recorded [separately above](#current-practical-acceptance).
 
 <a id="integrated-practical-acceptance"></a>
 ## Integrated Docker, sustained execution and Windows acceptance
