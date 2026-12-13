@@ -362,7 +362,7 @@ with the built `haco` path and `IMAGE` with its prepared development Image.
 The check requires the full requested duration, exact output and guest exit 7,
 then verifies the retained Environment before the normal cancellation and cleanup
 checks. Use 1800 or 3600 for longer observations; 0 (the default) skips this
-optional check. The shared `tools/ci-incus-storage-cli.sh test [SECONDS]` entry
+optional check. The shared `tools/ci-incus-storage-cli.sh test [SECONDS [ENVIRONMENTS]]` entry
 defaults to 300 seconds. Only the `incus-storage-cli` job selects 900 seconds,
 within its unchanged 25-minute job limit; the six other users retain 300 seconds.
 Cancellation and cleanup checks and their limits are unchanged. A configured
@@ -377,19 +377,27 @@ acceptance.
 The same fixture subsequently expands through one, two and four independent
 Environments using `open --new` and ordinary `exec -i`. Each command writes a
 different value to the same relative Workspace filename and waits for input;
-none is released until all four have returned their exact readiness receipt.
-It requires four overlapping commands, exit 17, distinct Workspace/runtime
+none is released until every selected command has returned its exact readiness receipt.
+The optional `--parallel-environments 10` or `20` continues through ten and
+twenty, respectively, without releasing the earlier commands. Other values are
+rejected before accessing the product. The shared shell entry's second optional
+argument selects the same count; only `incus-host-tooling` selects `test 300 20`.
+The other six jobs retain the default four Environments. It requires the selected
+number of overlapping commands, exit 17, distinct Workspace/runtime
 identities, retained data after stop/start, unchanged baseline records and owned
-cleanup. The exercise shares a three-minute observation budget; child cleanup
+cleanup. Four Environments share a three-minute observation budget; ten share
+ten minutes and twenty share fifteen minutes. Child cleanup
 shares 30 seconds before kill and 10 seconds for collection, followed by a separate
-90-second Environment-cleanup reserve. The existing command helper can still use
+Environment-cleanup reserve of 90 seconds, five minutes or ten minutes for the
+respective counts. The existing command helper can still use
 its bounded local-process cleanup after an invocation timeout; no outer CI limit
 changes. Expansion stops with a failed check below a 2 GiB whole-host available
 memory reserve. Fixed JSON observations distinguish fixture Environment count,
 complete inventory count and command count, and report create/start/stop timings
 and whole-host memory. These are offline commands with zero Codex inference;
 they do not measure per-Environment RAM/CPU, disk savings, Git branch handover,
-large builds or 10/20-environment capacity. Native acceptance requires an actual
+large builds, AI capacity or 100-environment scalability. Native acceptance for
+each selected count requires an actual
 passing run; adding the fixture or passing its observation unit tests is insufficient.
 
 ## Daily Environment inspection

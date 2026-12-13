@@ -3,6 +3,10 @@
 package incus
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +14,96 @@ import (
 
 	"github.com/SLktEx/Hacocoon/internal/core"
 	gitrepo "github.com/SLktEx/Hacocoon/internal/git"
+	"golang.org/x/sys/unix"
 )
+
+func TestWorkspaceMeasurementSizeIsExplicitAndBounded(t *testing.T) {
+	for input, want := range map[string]int64{"": storageMeasurementFileBytes, "8388608": storageMeasurementFileBytes, "1073741824": 1 << 30, "10737418240": 10 << 30} {
+		if got, err := workspaceMeasurementFileBytes(input); err != nil || got != want {
+			t.Fatalf("size %q: got %d, err %v", input, got, err)
+		}
+	}
+	for _, input := range []string{"0", "-1", "1", "10737418241", "107374182400", "1<<30", " 1073741824", "01073741824", "010737418240"} {
+		if _, err := workspaceMeasurementFileBytes(input); err == nil {
+			t.Fatalf("accepted unsupported payload size %q", input)
+		}
+	}
+}
+
+func TestWorkspaceMeasurementCapacityFloor(t *testing.T) {
+	for size, want := range map[int64]uint64{storageMeasurementFileBytes: 0, 1 << 30: 8 << 30, 10 << 30: 44 << 30} {
+		if got, err := workspaceMeasurementRequiredBytes(size); err != nil || got != want {
+			t.Fatalf("capacity for %d bytes: got %d, want %d, err %v", size, got, want, err)
+		}
+	}
+	for _, size := range []int64{0, -1, (1 << 30) + 1, (10 << 30) + 1, 100 << 30} {
+		if _, err := workspaceMeasurementRequiredBytes(size); err == nil {
+			t.Fatalf("unsupported payload admitted: %d", size)
+		}
+	}
+}
+
+func TestWorkspaceMeasurementCapacityUsesAvailableBlocks(t *testing.T) {
+	// statfs(2)/statvfs(3): available excludes the privileged reserve, unlike free.
+	fs := unix.Statfs_t{Blocks: 4096, Bfree: 3072, Bavail: 2048, Bsize: 4096, Frsize: 4096}
+	if got, err := workspaceMeasurementAvailable(fs); err != nil || got != 8<<20 {
+		t.Fatalf("available bytes %d, err %v", got, err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*unix.Statfs_t)
+	}{
+		{"unknown_unit", func(fs *unix.Statfs_t) { fs.Frsize = 0 }},
+		{"negative_unit", func(fs *unix.Statfs_t) { fs.Frsize = -1 }},
+		{"unknown_capacity", func(fs *unix.Statfs_t) { fs.Blocks = 0 }},
+		{"free_exceeds_capacity", func(fs *unix.Statfs_t) { fs.Bfree = fs.Blocks + 1 }},
+		{"available_exceeds_free", func(fs *unix.Statfs_t) { fs.Bavail = fs.Bfree + 1 }},
+		{"overflow", func(fs *unix.Statfs_t) { fs.Blocks = ^uint64(0) }},
+		{"read_only", func(fs *unix.Statfs_t) { fs.Flags = unix.ST_RDONLY }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalid := fs
+			tc.change(&invalid)
+			if _, err := workspaceMeasurementAvailable(invalid); err == nil {
+				t.Fatal("accepted unavailable capacity observation")
+			}
+		})
+	}
+}
+
+func TestStorageMeasurementExplicitSizeAndCancellation(t *testing.T) {
+	path, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the explicit-size path without allocating or writing GiB files.
+	payload := []byte(strings.Repeat("bounded payload", 10000))
+	if err := os.WriteFile(filepath.Join(path, "base"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(payload)
+	hashes, err := storageMeasurementHashesWithSize(context.Background(), path, int64(len(payload)))
+	if err != nil || hashes["base"] != hex.EncodeToString(digest[:]) {
+		t.Fatal("explicit payload size or digest differs", err)
+	}
+	for _, size := range []int64{0, -1, int64(len(payload)) - 1, int64(len(payload)) + 1, (10 << 30) + 1} {
+		if _, err := storageMeasurementHashesWithSize(context.Background(), path, size); err == nil {
+			t.Fatalf("accepted invalid or mismatching size %d", size)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := storageMeasurementHashesWithSize(ctx, path, int64(len(payload))); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled observation did not stop", err)
+	}
+	// Empty payload directories are valid after the final unlink at every size.
+	if err := os.Remove(filepath.Join(path, "base")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storageMeasurementHashesWithSize(context.Background(), path, 10<<30); err != nil || len(got) != 0 {
+		t.Fatal("10 GiB bound or post-unlink observation refused", err)
+	}
+}
 
 func workspaceMeasurementConsumerFixture() (snapshotInstanceObservation, string) {
 	generation := core.NewEnvironmentInstanceID()
@@ -130,12 +223,15 @@ func TestStorageMeasurementPayloadIsBoundedAndRejectsLinks(t *testing.T) {
 func TestWorkspaceMeasurementRequiresExtentsNotOnlyMatchingBytes(t *testing.T) {
 	hash := strings.Repeat("a", 64)
 	sample := workspaceStorageSample{Hashes: map[string]string{"base": hash}, Payload: storageByteSample{LogicalBytes: storageMeasurementFileBytes, AllocatedBytes: storageMeasurementFileBytes, ExtentTotalBytes: storageMeasurementFileBytes, ExtentSetSharedBytes: storageMeasurementFileBytes}}
-	if err := requireSharedWorkspacePayload(sample, hash); err != nil {
+	if err := (workspaceStorageObserver{}).requireSharedPayload(sample, hash); err != nil {
 		t.Fatal("rejected measured sharing", err)
+	}
+	if (workspaceStorageObserver{fileBytes: 1 << 30}).requireSharedPayload(sample, hash) == nil {
+		t.Fatal("8 MiB sample accepted for 1 GiB measurement")
 	}
 	sample.Payload.ExtentSetSharedBytes = 0
 	sample.Payload.ExtentExclusiveBytes = storageMeasurementFileBytes
-	if requireSharedWorkspacePayload(sample, hash) == nil {
+	if (workspaceStorageObserver{}).requireSharedPayload(sample, hash) == nil {
 		t.Fatal("identical bytes incorrectly established extent sharing")
 	}
 }

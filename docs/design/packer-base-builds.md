@@ -129,3 +129,46 @@ may continue: inspect the exact receipt and service, and stop that service if
 needed. Durable evidence does not authorize speculative resource deletion.
 
 [ADR 0114](../adr/0114-trusted-host-nested-packer.md) supersedes ADR 0089.
+
+## Offline project self-build acceptance
+
+The existing native `TestRealIncusPackerBaseBuildE2E` uses its shipped Base,
+ordinary Workspace, owned OCI Store and locally assembled shell image to build
+Hacocoon's actual `cmd/haco` and run `internal/core` tests. Docker runs as UID/GID
+1000 with no network, read-only rootfs/source/SDK, no capabilities or management
+sockets, and a separate writable output/cache/temporary directory. The existing
+three-minute guest command and 60-minute fixture budgets remain unchanged. This
+is project tooling supplied to a normal Environment, not additional Base setup.
+
+Before running that existing native test on a disposable Linux/amd64 Incus host,
+prepare a new private input directory from a clean checkout:
+
+```bash
+python3 tools/prepare-oci-runtime-fixture.py --project /tmp/haco-project-inputs
+export HACO_E2E_SELF_BUILD_ASSETS=/tmp/haco-project-inputs
+```
+
+The helper archives Git-tracked files from the exact checkout commit, excluding
+`.git` and untracked files. It vendors the recorded public Go dependencies through
+the public Go proxy/checksum service using the installed Go tool and a private,
+credential-free environment; replacements, exclusions and changed dependency
+locks are refused. The Linux/amd64 Go 1.26.7 distribution is fetched from its
+official URL and checked against its fixed SHA-256. No Host home, Git config,
+credential store or build cache is copied. Links, sparse/special files and unsafe
+archive paths are refused; each archive is at most 128 MiB, at most 50,000 entries
+and at most 768 MiB expanded. A fixed manifest identifies the source commit and
+all three input digests. The native fixture copies only verified regular,
+single-link inputs into its private staging directory and checks their hashes
+again inside the owned Environment before extraction.
+
+Preparation and the guest Workspace each require 4 GiB available space at the
+time of observation; this is a conservative margin, not reserved capacity or a
+hard disk quota. Docker limits this command to two CPUs, 2 GiB RAM and 256 PIDs.
+Success requires an actual binary plus executed, passing core tests, with output
+owned by UID/GID 1000; only binary/test-receipt hashes and the test count are
+reported. The same hashes and ownership are checked again after the existing
+Environment stop/resume without rebuilding. The
+existing exact Environment/Workspace/Store cleanup owns all guest artifacts.
+Remove the exact input directory after the test. Failed native resources retain
+the existing diagnostic/cleanup behavior. A local helper/unit-test pass does not
+prove native self-build, CLI detachment, Codex inference or human/AI handover.

@@ -178,9 +178,15 @@ in [acceptance evidence](../status/acceptance-evidence.md#storage).
 The measurement interval starts after the older aggregate fixture's synthetic
 Git/rootfs/OCI setup. New payload writes and unlinks use only the exact owned
 guest; Snapshot, copy and resource deletion use the existing public lifecycle.
-An 8 MiB random file is captured, unlinked from its original Workspace while
-saved data remains, restored and copied. A second 8 MiB random file is written
-only in the final copy. The fixture then deletes the saved Snapshot and restored
+By default, an 8 MiB random file is captured, unlinked from its original
+Workspace while saved data remains, restored and copied. A second file of the
+same size is written only in the final copy. The fixture input
+`HACO_E2E_WORKSPACE_STORAGE_BYTES=1073741824` selects 1 GiB per file and
+`10737418240` selects 10 GiB per file for this Workspace interval only. Empty or
+`8388608` retains the default; other values, including 100 GiB, are rejected before
+fixture resource creation. The final copy therefore contains 2 GiB or 20 GiB of
+payload after its independent write. Rootfs files and ordinary
+unit-test inputs remain 8 MiB. The fixture then deletes the saved Snapshot and restored
 source, samples the surviving copy, and unlinks both payload files there. It
 preserves the aggregate fixture's original Git/content/ownership/cleanup checks.
 
@@ -200,8 +206,25 @@ generation, attachment and pause state are checked again before physical reads
 and resume. Unexpected state or failed observation retains the fixture, including
 paused instances, rather than guessing cleanup. Each sampling phase is bounded
 by two minutes and each command by one minute; fixed payload files must be
-regular, single-link and exactly 8 MiB. Nothing modifies a backing subvolume,
-loop device or mount directly.
+regular, single-link and exactly the selected size. Hashing streams through a
+small buffer, rejects per-file bounds above 10 GiB and checks cancellation between
+reads. The overall 45-minute fixture, 55-minute test-runner and 65-minute native
+job budgets remain unchanged; exceeding a deadline fails the attempt. Nothing modifies
+a backing subvolume, loop device or mount directly.
+
+Before each 1 GiB or 10 GiB payload write, the observer revalidates the managed pool
+and requires respectively 8 GiB or 44 GiB available in both the Btrfs filesystem
+and the filesystem containing its backing file. The incremental budget allows four payload copies
+(saved/restored/copy plus delta) without assuming CoW savings, plus the existing
+4 GiB aggregate archive allowance as headroom. Linux
+[`statfs`](https://man7.org/linux/man-pages/man2/statfs.2.html) available-block
+counters, with the fragment units described by
+[`statvfs`](https://man7.org/linux/man-pages/man3/statvfs.3.html), exclude the
+privileged reserve. Unknown/inconsistent counters, a read-only filesystem or
+insufficient space refuse the write and retain the fixture. The observation is
+point-in-time admission, not a reservation or a guaranteed bound on the whole
+fixture peak; concurrent Host use and filesystem metadata can consume space.
+The 8 MiB default does not gain this additional capacity gate.
 
 Pool counters are marked `pool_scope=whole_shared_pool`. This managed pool also
 contains rootfs, Images, metadata and unrelated fixture/Host activity; its deltas
@@ -223,6 +246,7 @@ git diff --exit-code
 go build -o /tmp/haco-snapshot-cli ./cmd/haco
 go test -c -o /tmp/haco-snapshot-storage.test ./internal/adapters/incus
 sudo env HACO_E2E_SNAPSHOT_AGGREGATE=1 \
+  HACO_E2E_WORKSPACE_STORAGE_BYTES=10737418240 \
   HACO_E2E_SNAPSHOT_CLI=/tmp/haco-snapshot-cli \
   HACO_E2E_INCUS_RESUME_POOL=<managed-pool> \
   HACO_E2E_INCUS_RESUME_IMAGE=<full-cached-image-fingerprint> \
@@ -230,13 +254,18 @@ sudo env HACO_E2E_SNAPSHOT_AGGREGATE=1 \
   -test.run='^TestRealIncusSnapshotAggregateE2E$' -test.v -test.timeout=55m
 ```
 
-The maintained `incus-snapshots` job already requires this test and supplies the
-CLI; no additional workflow or opt-in measurement gate is introduced. The test
+The maintained `incus-snapshots` job requires this test, supplies the CLI and
+explicitly selects the 10 GiB Workspace option. Other callers, including coverage,
+retain the 8 MiB default; no additional workflow or job is introduced. The test
 prints its private failure-recovery catalog before resource creation and cleans
 only exact owned resources on success. Retain the complete receipt and exact
 compiled commit. This measures Workspace data, not the separate rootfs/Image
-branch and retained-archive interval below. General Base-build efficiency,
-completed physical reclamation and larger workloads remain unverified; logical
+branch and retained-archive interval below. Those archive roundtrips do not
+contain this Workspace payload, so this option does not establish 1 GiB or 10 GiB
+archive transfer, a compression ratio or deduplication savings. No 100 GiB workload
+is started. The earlier 1 GiB acceptance remains bound to its recorded source;
+actual 10 GiB native acceptance, general Base-build
+efficiency and completed physical reclamation require separate evidence; logical
 deletion does not require a capacity reduction to be reported faithfully.
 
 ## Rootfs capture and ordinary Image reuse measurement

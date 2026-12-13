@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	environmentapp "github.com/SLktEx/Hacocoon/internal/env"
 	gitrepo "github.com/SLktEx/Hacocoon/internal/git"
 	"github.com/SLktEx/Hacocoon/internal/state"
+	"golang.org/x/sys/unix"
 )
 
 const workspaceMeasurementDirectory = "haco-storage-measurement"
@@ -42,11 +44,102 @@ type workspaceStorageSample struct {
 }
 
 type workspaceStorageObserver struct {
-	t       *testing.T
-	ctx     context.Context
-	runtime *Runtime
-	catalog *state.EnvironmentJSONStore
-	pool    string
+	t         *testing.T
+	ctx       context.Context
+	runtime   *Runtime
+	catalog   *state.EnvironmentJSONStore
+	pool      string
+	fileBytes int64
+}
+
+// Only the dedicated native lane opts into larger Workspace files. The shared
+// constant and rootfs observer remain at 8 MiB; arbitrary stress sizes are refused.
+func workspaceMeasurementFileBytes(value string) (int64, error) {
+	switch value {
+	case "", "8388608":
+		return storageMeasurementFileBytes, nil
+	case "1073741824":
+		return 1 << 30, nil
+	case "10737418240":
+		return 10 << 30, nil
+	default:
+		return 0, fmt.Errorf("HACO_E2E_WORKSPACE_STORAGE_BYTES must be 8388608, 1073741824 or 10737418240")
+	}
+}
+
+func (m workspaceStorageObserver) payloadBytes() int64 {
+	if m.fileBytes == 0 {
+		return storageMeasurementFileBytes
+	}
+	return m.fileBytes
+}
+
+// Linux statfs exposes blocks available without the privileged reserve. Use
+// fragment units, as in statvfs(3), and refuse unknown or inconsistent counters.
+func workspaceMeasurementAvailable(fs unix.Statfs_t) (uint64, error) {
+	if fs.Frsize <= 0 || fs.Blocks == 0 || fs.Bfree > fs.Blocks || fs.Bavail > fs.Bfree || fs.Flags&unix.ST_RDONLY != 0 || fs.Blocks > ^uint64(0)/uint64(fs.Frsize) {
+		return 0, fmt.Errorf("measurement free-space observation unavailable")
+	}
+	return fs.Bavail * uint64(fs.Frsize), nil
+}
+
+func workspaceMeasurementRequiredBytes(fileBytes int64) (uint64, error) {
+	switch fileBytes {
+	case storageMeasurementFileBytes:
+		return 0, nil
+	case 1 << 30, 10 << 30:
+		// Budget four full payload references (saved/restored/copy plus delta)
+		// without assuming CoW, plus the fixture's 4 GiB archive allowance as slack.
+		// This is an incremental, point-in-time admission, not a space reservation.
+		return 4*uint64(fileBytes) + (4 << 30), nil
+	default:
+		return 0, fmt.Errorf("unsupported Workspace measurement size")
+	}
+}
+
+func (m workspaceStorageObserver) admitPayloadWrite(name string) {
+	m.t.Helper()
+	required, err := workspaceMeasurementRequiredBytes(m.payloadBytes())
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	if required == 0 {
+		return
+	}
+	pool := storageMeasurementPool(m.t, m.ctx, m.runtime, m.pool, m.command)
+	for _, target := range []struct {
+		scope string
+		path  string
+	}{
+		{"pool", filepath.Join("/var/lib/incus/storage-pools", m.pool)},
+		{"backing_filesystem", pool.backing},
+	} {
+		var fs unix.Statfs_t
+		if err := unix.Statfs(target.path, &fs); err != nil || target.scope == "pool" && fs.Type != unix.BTRFS_SUPER_MAGIC {
+			m.t.Fatal("measurement free-space observation unavailable", err)
+		}
+		available, err := workspaceMeasurementAvailable(fs)
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		m.t.Logf("storage_measurement fixture=managed-workspace-lifecycle phase=before_%s_write capacity_scope=%s available_bytes=%d required_bytes=%d", name, target.scope, available, required)
+		if available < required {
+			m.t.Fatalf("insufficient %s free space for %d-byte Workspace measurement; fixture retained", target.scope, m.payloadBytes())
+		}
+	}
+	pool.finish("before_"+name+"_write", "managed-workspace-lifecycle")
+}
+
+func (m workspaceStorageObserver) writePayload(area workspaceStorageArea, name string) {
+	m.t.Helper()
+	ctx, cancel := context.WithTimeout(m.ctx, 2*time.Minute)
+	defer cancel()
+	m.ctx = ctx
+	if name != "base" && name != "delta" {
+		m.t.Fatal("unexpected Workspace measurement payload")
+	}
+	m.admitPayloadWrite(name)
+	m.guest(area, `if [ "$2" = base ]; then test ! -e "$1"; mkdir -- "$1"; fi; test ! -e "$1/$2"; dd if=/dev/urandom of="$1/$2" bs=1048576 count="$3" status=none conv=fsync`, name, strconv.FormatInt(m.payloadBytes()>>20, 10))
 }
 
 func (m workspaceStorageObserver) command(name string, args ...string) string {
@@ -66,6 +159,7 @@ func (m workspaceStorageObserver) metadata(image string) {
 	values := storageMeasurementVersions(m.t, m.command)
 	values["storage_driver"] = "btrfs"
 	values["input_image_fingerprint"] = image
+	values["payload_file_bytes"] = strconv.FormatInt(m.payloadBytes(), 10)
 	logStorageMeasurementVersions(m.t, "managed-workspace-lifecycle", values)
 }
 
@@ -224,7 +318,7 @@ func (m workspaceStorageObserver) path(area workspaceStorageArea, wanted int) (s
 
 // Payload changes use only guest operations, under the same lifecycle order as
 // observation. Recheck the full native ownership immediately around each exec.
-func (m workspaceStorageObserver) guest(area workspaceStorageArea, script string) {
+func (m workspaceStorageObserver) guest(area workspaceStorageArea, script string, args ...string) {
 	m.t.Helper()
 	ctx, cancel := context.WithTimeout(m.ctx, 2*time.Minute)
 	defer cancel()
@@ -243,7 +337,8 @@ func (m workspaceStorageObserver) guest(area workspaceStorageArea, script string
 	}
 	defer release()
 	m.path(area, 103)
-	m.command("incus", "exec", "haco-"+area.env.Name, "--project", m.runtime.project, "--", "/bin/sh", "-eu", "-c", script, "--", "/workspace/one/"+workspaceMeasurementDirectory)
+	command := []string{"exec", "haco-" + area.env.Name, "--project", m.runtime.project, "--", "/bin/sh", "-eu", "-c", script, "--", "/workspace/one/" + workspaceMeasurementDirectory}
+	m.command("incus", append(command, args...)...)
 	m.path(area, 103)
 }
 
@@ -311,7 +406,7 @@ func (m workspaceStorageObserver) observe(phase string, areas ...workspaceStorag
 	for _, area := range areas {
 		path, identity, _ := m.path(area, statuses[area.label])
 		payload := filepath.Join(path, workspaceMeasurementDirectory)
-		hashes, err := storageMeasurementHashes(payload)
+		hashes, err := storageMeasurementHashesWithSize(m.ctx, payload, m.payloadBytes())
 		if err != nil {
 			m.t.Fatal(err)
 		}
@@ -348,8 +443,8 @@ func (m workspaceStorageObserver) observe(phase string, areas ...workspaceStorag
 }
 
 // Identical hashes are content evidence, not extent-sharing evidence.
-func requireSharedWorkspacePayload(sample workspaceStorageSample, hash string) error {
-	if hash == "" || len(sample.Hashes) != 1 || sample.Hashes["base"] != hash || sample.Payload.LogicalBytes < storageMeasurementFileBytes || sample.Payload.ExtentTotalBytes == 0 || sample.Payload.ExtentSetSharedBytes == 0 || sample.Payload.ExtentExclusiveBytes >= sample.Payload.ExtentTotalBytes {
+func (m workspaceStorageObserver) requireSharedPayload(sample workspaceStorageSample, hash string) error {
+	if hash == "" || len(sample.Hashes) != 1 || sample.Hashes["base"] != hash || sample.Payload.LogicalBytes < uint64(m.payloadBytes()) || sample.Payload.ExtentTotalBytes == 0 || sample.Payload.ExtentSetSharedBytes == 0 || sample.Payload.ExtentExclusiveBytes >= sample.Payload.ExtentTotalBytes {
 		return fmt.Errorf("Workspace payload content or extent sharing unproven")
 	}
 	return nil

@@ -17,6 +17,7 @@ import (
 )
 
 const storageMeasurementFileBytes = 8 << 20
+const maxStorageMeasurementFileBytes = 10 << 30
 
 type storagePoolMeasurement struct {
 	t       *testing.T
@@ -78,6 +79,16 @@ func (m storagePoolMeasurement) finish(phase, fixture string) {
 // All measured inputs are fixed fixture files. Refuse links, extra files and
 // unexpected sizes before recursive counters; hash only bounded regular files.
 func storageMeasurementHashes(path string) (result map[string]string, resultErr error) {
+	return storageMeasurementHashesWithSize(context.Background(), path, storageMeasurementFileBytes)
+}
+
+func storageMeasurementHashesWithSize(ctx context.Context, path string, fileBytes int64) (result map[string]string, resultErr error) {
+	if fileBytes <= 0 || fileBytes > maxStorageMeasurementFileBytes {
+		return nil, fmt.Errorf("invalid measurement payload bound")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := storageMeasurementDirectory(path); err != nil {
 		return nil, err
 	}
@@ -101,7 +112,7 @@ func storageMeasurementHashes(path string) (result map[string]string, resultErr 
 			return nil, fmt.Errorf("unexpected measurement payload")
 		}
 		info, err := root.Lstat(entry.Name())
-		if err != nil || !info.Mode().IsRegular() || info.Size() != storageMeasurementFileBytes {
+		if err != nil || !info.Mode().IsRegular() || info.Size() != fileBytes {
 			return nil, fmt.Errorf("invalid measurement payload type or size")
 		}
 		if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink != 1 {
@@ -113,10 +124,12 @@ func storageMeasurementHashes(path string) (result map[string]string, resultErr 
 		}
 		opened, statErr := file.Stat()
 		digest := sha256.New()
-		count, readErr := io.Copy(digest, io.LimitReader(file, storageMeasurementFileBytes+1))
+		// io.Copy uses a small streaming buffer; the context reader checks the
+		// observation deadline between reads, including the bounded 10 GiB option.
+		count, readErr := io.Copy(digest, io.LimitReader(&archiveContextReader{ctx: ctx, reader: file}, fileBytes+1))
 		closeErr := file.Close()
-		if statErr != nil || !os.SameFile(info, opened) || readErr != nil || closeErr != nil || count != storageMeasurementFileBytes {
-			return nil, fmt.Errorf("measurement payload changed")
+		if statErr != nil || !os.SameFile(info, opened) || readErr != nil || closeErr != nil || count != fileBytes {
+			return nil, errors.Join(fmt.Errorf("measurement payload changed"), readErr, closeErr)
 		}
 		hashes[entry.Name()] = hex.EncodeToString(digest.Sum(nil))
 	}

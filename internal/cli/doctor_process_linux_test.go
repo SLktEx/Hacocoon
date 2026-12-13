@@ -238,12 +238,18 @@ func doctorProcessUnavailableEndpoint(t *testing.T, endpoint string) (string, fu
 
 func doctorProcessRefusedEndpoint(t *testing.T, socket string) (string, func()) {
 	t.Helper()
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	// Never listen: another parallel child may retain a listening descriptor
+	// between fork and exec even after the parent's Close succeeds. A bound
+	// stream socket refuses connections while open as well as after closing.
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		t.Fatalf("create owned refusal fixture: %v", err)
 	}
-	t.Cleanup(func() { _ = listener.Close() })
-	listener.SetUnlinkOnClose(false)
+	ownedFD := os.NewFile(uintptr(fd), "doctor-refusal-fixture")
+	t.Cleanup(func() { _ = ownedFD.Close() })
+	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: socket}); err != nil {
+		t.Fatalf("bind owned refusal fixture: %v", err)
+	}
 	if err := os.Chmod(socket, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +257,8 @@ func doctorProcessRefusedEndpoint(t *testing.T, socket string) (string, func()) 
 	if err != nil || owned.Mode()&os.ModeSocket == 0 {
 		t.Fatalf("refusal fixture is not an owned socket: %v", err)
 	}
-	if err := listener.Close(); err != nil {
+	assertDoctorProcessDialError(t, socket, syscall.ECONNREFUSED)
+	if err := ownedFD.Close(); err != nil {
 		t.Fatal(err)
 	}
 	checkEndpoint := func() {

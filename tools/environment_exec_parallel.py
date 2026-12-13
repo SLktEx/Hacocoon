@@ -11,6 +11,9 @@ import time
 from environment_exec_cancel import cleanup_environment, run_product
 
 
+SCALING_LIMITS = {4: (180, 90), 10: (600, 300), 20: (900, 600)}
+
+
 HELD_COMMAND = r'''
 set -efu
 test "$PWD" = /workspace
@@ -125,11 +128,14 @@ def stop_children(processes):
         raise RuntimeError("parallel fixture local child cleanup was unconfirmed")
 
 
-def verify_parallel(product, image):
+def verify_parallel(product, image, count=4):
+    if type(count) is not int or count not in SCALING_LIMITS:
+        raise ValueError("parallel Environment count must be 4, 10 or 20")
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("HACO_CI_RUNNER_ENVIRONMENT") != "github-hosted":
         raise RuntimeError("parallel acceptance requires the disposable GHA host")
 
-    deadline = time.monotonic() + 180
+    observation_seconds, cleanup_seconds = SCALING_LIMITS[count]
+    deadline = time.monotonic() + observation_seconds
 
     def invoke(*args, **kwargs):
         left = deadline - time.monotonic()
@@ -147,7 +153,7 @@ def verify_parallel(product, image):
     try:
         # Existing native CI has a separate baseline Environment. Report the
         # complete inventory count as well as this fixture's owned count.
-        for index in range(1, 5):
+        for index in range(1, count + 1):
             if memory_snapshot()["host_memory_available_bytes"] < (2 << 30):
                 raise RuntimeError("parallel fixture stopped expansion below its host memory reserve")
             name = f"parallel-{token}-{index}"
@@ -169,9 +175,9 @@ def verify_parallel(product, image):
             )
             processes.append((process, owner))
             read_receipt(process, f"PARALLEL-READY {owner}\n".encode("ascii"), min(deadline, time.monotonic() + 120))
-            if index in (1, 2, 4):
-                # No release input is sent until all four commands are ready.
-                # This observes overlapping executions, not merely four starts.
+            if index in (1, 2, 4, 10, 20):
+                # No release input is sent until every selected command is ready.
+                # This observes overlapping executions, not merely starts.
                 if any(child.poll() is not None for child, _ in processes):
                     raise RuntimeError("parallel command ended before the shared release")
                 for current_name, original in owned.items():
@@ -215,8 +221,8 @@ def verify_parallel(product, image):
         if rows() != baseline | owned:
             raise RuntimeError("parallel execution changed retained Environment ownership")
         print(json.dumps({"operation": "parallel_environment_acceptance", "phase": "resumed",
-                          "fixture_environments": 4, "inventory_environments": len(baseline) + 4,
-                          "completed_commands": 4, "codex_inferences": 0,
+                          "fixture_environments": count, "inventory_environments": len(baseline) + count,
+                          "completed_commands": count, "codex_inferences": 0,
                           "stop_seconds": stop_times, "start_seconds": start_times,
                           **memory_snapshot()}, sort_keys=True), flush=True)
     finally:
@@ -228,7 +234,7 @@ def verify_parallel(product, image):
             cleanup_errors.append("parallel fixture local child cleanup failed")
         # Cleanup has its own shared reserve after the observation deadline.
         # Expiration retains unconfirmed Environments rather than deleting by name.
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + cleanup_seconds
         for name, original in reversed(owned.items()):
             try:
                 cleanup_environment(name, original, invoke, rows, primary)
@@ -242,4 +248,6 @@ def verify_parallel(product, image):
                 raise RuntimeError("; ".join(cleanup_errors)) from None
     if rows() != baseline:
         raise RuntimeError("parallel fixture did not restore its original Environment inventory")
-    print("ENVIRONMENT PARALLEL 1-2-4 / FOUR HELD EXECS / WORKSPACE ISOLATION / RESTART / OWNED CLEANUP: PASS")
+    stages = "-".join(str(stage) for stage in (1, 2, 4, 10, 20) if stage <= count)
+    held = "FOUR" if count == 4 else str(count)
+    print(f"ENVIRONMENT PARALLEL {stages} / {held} HELD EXECS / WORKSPACE ISOLATION / RESTART / OWNED CLEANUP: PASS")

@@ -38,6 +38,13 @@ func TestRealIncusSnapshotAggregateE2E(t *testing.T) {
 	if os.Getenv("HACO_E2E_SNAPSHOT_AGGREGATE") != "1" {
 		t.Skip("set HACO_E2E_SNAPSHOT_AGGREGATE=1 on a dedicated root Incus/Btrfs host with cached image/pool")
 	}
+	workspaceBytes, sizeErr := workspaceMeasurementFileBytes(os.Getenv("HACO_E2E_WORKSPACE_STORAGE_BYTES"))
+	if sizeErr != nil {
+		t.Fatal(sizeErr)
+	}
+	if workspaceBytes != storageMeasurementFileBytes && os.Getenv("HACO_E2E_SNAPSHOT_CLI") == "" {
+		t.Fatal("1 GiB Workspace measurement requires the normal Snapshot CLI")
+	}
 	pool, image := os.Getenv("HACO_E2E_INCUS_RESUME_POOL"), os.Getenv("HACO_E2E_INCUS_RESUME_IMAGE")
 	if os.Geteuid() != 0 || !safeIncusRef(pool) || !baseFingerprintPattern.MatchString(image) {
 		t.Fatal("root and explicit pool/full image required")
@@ -447,7 +454,7 @@ func TestRealIncusSnapshotAggregateE2E(t *testing.T) {
 	// real Incus independent copies without stopping the running source.
 	binary := os.Getenv("HACO_E2E_SNAPSHOT_CLI")
 	var cliSavedID, measurementHash, rootfsHash string
-	measurement := workspaceStorageObserver{t: t, ctx: ctx, runtime: r, catalog: reopened, pool: pool}
+	measurement := workspaceStorageObserver{t: t, ctx: ctx, runtime: r, catalog: reopened, pool: pool, fileBytes: workspaceBytes}
 	measurementSource := workspaceStorageArea{label: "source", work: reloadedWork, env: resumedEnv, generation: resumedID}
 	rootfsMeasurement := rootfsStorageObserver{t: t, ctx: ctx, runtime: r, catalog: reopened, pool: pool}
 	rootfsSource := rootfsStorageArea{label: "source", live: &rootfsLiveIdentity{env: resumedEnv, generation: resumedID}}
@@ -461,7 +468,7 @@ func TestRealIncusSnapshotAggregateE2E(t *testing.T) {
 			t.Fatal("rootfs measurement payload allocation unavailable")
 		}
 		measurement.metadata(image)
-		measurement.guest(measurementSource, `test ! -e "$1"; mkdir -- "$1"; dd if=/dev/urandom of="$1/base" bs=1048576 count=8 status=none conv=fsync`)
+		measurement.writePayload(measurementSource, "base")
 		before := measurement.observe("before_snapshot", measurementSource)["source"]
 		measurementHash = before.Hashes["base"]
 		if len(before.Hashes) != 1 || measurementHash == "" || before.Payload.AllocatedBytes == 0 || before.Payload.ExtentTotalBytes == 0 {
@@ -529,8 +536,8 @@ func TestRealIncusSnapshotAggregateE2E(t *testing.T) {
 			}
 			measureSnapshotImageReuse(rootfsMeasurement, binary, measurementSaved, rootfsHash, resumedService, restoredRepositories, &archiveImporter)
 			copied := measurement.observe("after_snapshot", measurementSource, savedArea)
-			must(requireSharedWorkspacePayload(copied["source"], measurementHash))
-			must(requireSharedWorkspacePayload(copied["saved"], measurementHash))
+			must(measurement.requireSharedPayload(copied["source"], measurementHash))
+			must(measurement.requireSharedPayload(copied["saved"], measurementHash))
 			measurement.guest(measurementSource, `rm -- "$1/base"; sync`)
 			deleted := measurement.observe("source_unlink_snapshot_retained", measurementSource, savedArea)
 			if len(deleted["source"].Hashes) != 0 || deleted["source"].Payload.ExtentTotalBytes != 0 || deleted["source"].Payload.LogicalBytes >= copied["source"].Payload.LogicalBytes || deleted["saved"].Hashes["base"] != measurementHash {
@@ -736,8 +743,8 @@ func TestRealIncusSnapshotAggregateE2E(t *testing.T) {
 		must(requireSharedRootfsPayload(rootRestored["saved"], rootfsHash))
 		must(requireSharedRootfsPayload(rootRestored["restored"], rootfsHash))
 		restoredBytes := measurement.observe("after_public_restore", measurementSaved, measurementRestored)
-		must(requireSharedWorkspacePayload(restoredBytes["saved"], measurementHash))
-		must(requireSharedWorkspacePayload(restoredBytes["restored"], measurementHash))
+		must(measurement.requireSharedPayload(restoredBytes["saved"], measurementHash))
+		must(measurement.requireSharedPayload(restoredBytes["restored"], measurementHash))
 		publicMounts, err := repository.WorkspaceAttachments(ctx, publicWork)
 		must(err)
 		for _, m := range publicMounts {
@@ -799,15 +806,15 @@ func TestRealIncusSnapshotAggregateE2E(t *testing.T) {
 		must(requireSharedRootfsPayload(rootAfterWrite["restored"], rootfsHash))
 		beforeWrite := measurement.observe("after_public_copy", measurementSaved, measurementRestored, measurementCopy)
 		for _, area := range []string{"saved", "restored", "copy"} {
-			must(requireSharedWorkspacePayload(beforeWrite[area], measurementHash))
+			must(measurement.requireSharedPayload(beforeWrite[area], measurementHash))
 		}
-		measurement.guest(measurementCopy, `test ! -e "$1/delta"; dd if=/dev/urandom of="$1/delta" bs=1048576 count=8 status=none conv=fsync`)
+		measurement.writePayload(measurementCopy, "delta")
 		afterWrite := measurement.observe("after_copy_write", measurementSaved, measurementRestored, measurementCopy)
 		if len(afterWrite["copy"].Hashes) != 2 || afterWrite["copy"].Hashes["base"] != measurementHash || afterWrite["copy"].Hashes["delta"] == "" || afterWrite["copy"].Payload.LogicalBytes <= beforeWrite["copy"].Payload.LogicalBytes || afterWrite["copy"].Payload.AllocatedBytes <= beforeWrite["copy"].Payload.AllocatedBytes || afterWrite["copy"].Payload.ExtentExclusiveBytes <= beforeWrite["copy"].Payload.ExtentExclusiveBytes {
 			t.Fatal("independent Workspace write allocation unproven")
 		}
-		must(requireSharedWorkspacePayload(afterWrite["saved"], measurementHash))
-		must(requireSharedWorkspacePayload(afterWrite["restored"], measurementHash))
+		must(measurement.requireSharedPayload(afterWrite["saved"], measurementHash))
+		must(measurement.requireSharedPayload(afterWrite["restored"], measurementHash))
 		if command("incus", "exec", "haco-"+copyName, "--project", r.project, "--", "cat", "/root/snapshot-marker") != "guest-only bytes" {
 			t.Fatal("copied rootfs lost")
 		}

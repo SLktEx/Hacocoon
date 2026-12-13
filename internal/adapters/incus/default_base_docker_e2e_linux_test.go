@@ -21,7 +21,7 @@ import (
 // Build the shipped recipe through normal Host tooling; do not supplement the
 // guest's packages, runtime configuration or Policy. Failed resources remain
 // owned and available for the parent fixture's diagnostics.
-func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory string) core.BaseName {
+func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory string, inputs selfBuildInputs) core.BaseName {
 	t.Helper()
 	const base core.BaseName = "packer-docker-tools"
 	args := packerFixtureBuildArgs(r.project, base)
@@ -102,6 +102,7 @@ test ! -S /var/lib/packer-fixture.sock`)
 	if owner := guest("workload ownership", "stat -c '%u:%g' /workspace/nonroot/probe"); owner != "1000:1000" {
 		t.Fatal("Docker workload did not write as the non-root user")
 	}
+	selfBuildReceipt := verifyManagedDockerSelfBuild(t, ctx, r, environment, inputs, guest)
 	guest("explicit stop", "systemctl stop docker.service")
 	assertStopped()
 	startDocker()
@@ -112,6 +113,10 @@ test ! -S /var/lib/packer-fixture.sock`)
 		t.Fatal(err)
 	}
 	assertStopped()
+	if after := inspectManagedDockerSelfBuild(t, guest); after != selfBuildReceipt {
+		t.Fatal("self-build artifacts or their ownership changed across Environment restart")
+	}
+	t.Log("PASS Hacocoon self-built binary and core test receipt retained with the same hashes and UID/GID 1000 after Environment restart")
 	if contents := guest("retained Workspace", "cat /workspace/nonroot/probe"); contents != "uid=1000" {
 		t.Fatal("non-root Workspace output did not survive Environment restart")
 	}
