@@ -36,6 +36,10 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 	if os.Getenv("HACO_E2E_PACKER") != "1" {
 		t.Skip("set HACO_E2E_PACKER=1 with Incus and candidate companions")
 	}
+	detachedDriver, driverErr := resolveManagedDockerDetachedDriver(os.Getenv("HACO_E2E_DOCKER_DETACHED_DRIVER"))
+	if driverErr != nil {
+		t.Fatal(driverErr)
+	}
 	binary := os.Getenv("HACO_E2E_SNAPSHOT_CLI")
 	if os.Geteuid() != 0 || binary == "" {
 		t.Fatal("root and candidate CLI/companions required")
@@ -242,7 +246,7 @@ print("clean")`)
 	}
 	must(envs.DeleteTemporary(ctx, env.Name, work))
 	must(envs.DeleteTemporary(ctx, next.Name, nextWork))
-	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, binary, socket, projectInputs)
+	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, binary, socket, detachedDriver, projectInputs)
 	images, err := manager.List(ctx)
 	must(err)
 	for _, image := range images {

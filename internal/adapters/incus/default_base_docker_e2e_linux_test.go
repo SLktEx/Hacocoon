@@ -5,6 +5,7 @@ package incus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -23,7 +24,7 @@ import (
 // Build the shipped recipe through normal Host tooling; do not supplement the
 // guest's packages, runtime configuration or Policy. Failed resources remain
 // owned and available for the parent fixture's diagnostics.
-func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory, binary, socket string, inputs selfBuildInputs) core.BaseName {
+func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory, binary, socket, detachedDriver string, inputs selfBuildInputs) core.BaseName {
 	t.Helper()
 	const base core.BaseName = "packer-docker-tools"
 	args := packerFixtureBuildArgs(r.project, base)
@@ -105,7 +106,7 @@ test ! -S /var/lib/packer-fixture.sock`)
 		t.Fatal("Docker workload did not write as the non-root user")
 	}
 	selfBuildReceipt := verifyManagedDockerSelfBuild(t, ctx, r, environment, inputs, guest)
-	verifyManagedDockerDetached(t, ctx, r, environment, directory, binary, socket, image)
+	verifyManagedDockerDetached(t, ctx, r, environment, directory, binary, socket, image, detachedDriver)
 	guest("explicit stop", "systemctl stop docker.service")
 	assertStopped()
 	startDocker()
@@ -150,7 +151,7 @@ test ! -S /var/lib/packer-fixture.sock`)
 // Keep the ordinary CLI/controller/Incus execution path in this private fixture.
 // This driver owns only local caller processes and three exact Docker identities;
 // the parent retains failed Environments and performs canonical cleanup on success.
-func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, environment core.Environment, directory, binary, socket, image string) {
+func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, environment core.Environment, directory, binary, socket, image, driver string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -166,7 +167,6 @@ func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, 
 			t.Error("detached fixture capture cleanup failed")
 		}
 	}()
-	driver := filepath.Join("..", "..", "..", "tools", "environment_docker_detached.py")
 	command := exec.CommandContext(ctx, "python3", driver, binary, environment.Name, r.project, environment.RuntimeRef, image)
 	command.Env = append(os.Environ(), "HACO_CONTROL_SOCKET="+socket)
 	command.Stdout, command.Stderr = transcript, io.Discard
@@ -204,6 +204,26 @@ func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, 
 		t.Fatalf("managed Docker detached fixture failed; phase=%s", phase)
 	}
 	t.Logf("PASS managed Docker detached caller exit, independent inspect/logs/artifact recovery, UID 1000, exit 17, wait caller cancellation 130 with container retained, exact container stop exit %d, sentinel retained and three exact container removals; AI inferences=0", receipt.StoppedExit)
+}
+
+// Normal go test runs from the package directory. Precompiled native tests may
+// run elsewhere, so the maintained runner supplies an explicit absolute path.
+func resolveManagedDockerDetachedDriver(path string) (string, error) {
+	if path == "" {
+		var err error
+		path, err = filepath.Abs(filepath.Join("..", "..", "..", "tools", "environment_docker_detached.py"))
+		if err != nil {
+			return "", errors.New("detached fixture driver working directory unavailable")
+		}
+	}
+	if !filepath.IsAbs(path) {
+		return "", errors.New("detached fixture driver must be absolute")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("detached fixture driver must be an existing regular file; set HACO_E2E_DOCKER_DETACHED_DRIVER")
+	}
+	return path, nil
 }
 
 // Assemble only the public distro shell and its libraries already in the Base.
