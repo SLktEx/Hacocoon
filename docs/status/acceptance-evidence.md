@@ -57,6 +57,8 @@ On the same source/merge,
 passed strict native SSH, parallel cold reconnect, actual VS Code Remote-SSH
 file read/write and terminal execution, local approval rendering, transfer and
 tunnel probes. Windows HTTP preview received the exact Workspace marker.
+The SSH fixture explicitly uses the guest's `root` account. These passes do not
+establish non-root Codex execution, shared file ownership or human/AI handover.
 The whole job nevertheless **failed** when the unchanged Edge headless process
 did not exit within 30 seconds. Its summary lists only `preview` as a desktop
 failure; primary execution and owned cleanup completed. The later tunnel probe

@@ -54,6 +54,8 @@ attempt 2は依存ジョブの成功と過去の未解消失敗を両方保持�
 では、厳密なnative SSH、並列cold reconnect、実際のVS Code Remote-SSHのファイル
 読み書きと端末実行、ローカル承認画面の描画、転送、tunnelが成功しました。
 WindowsからのHTTPプレビューも対象Workspaceのmarkerと完全一致しました。
+このSSH試験はゲスト内の `root` アカウントを明示的に使用します。非rootでのCodex実行、
+ファイル所有者の共有、人間とAIの引き継ぎを確認した証拠ではありません。
 それでも、変更していないEdge headlessのプロセスが30秒以内に終了せず、ジョブ全体は
 **失敗**しました。集約記録のdesktop failureは `preview` だけで、主処理と所有資源の
 削除は完了しました。後続のtunnel試験は成功したため、その途中の接続診断を

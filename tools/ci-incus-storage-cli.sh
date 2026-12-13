@@ -111,6 +111,12 @@ assert_instance_boundary() {
 }
 
 run_test() {
+  [[ $# -le 1 ]] || fail "test accepts at most one duration in seconds"
+  local exec_duration_seconds="${1-300}"
+  [[ "$exec_duration_seconds" =~ ^0*([1-9][0-9]*|0)$ ]] || fail "exec duration must be an integer between 0 and 86400 seconds"
+  exec_duration_seconds="${BASH_REMATCH[1]}"
+  [[ ${#exec_duration_seconds} -le 5 ]] && ((10#$exec_duration_seconds <= 86400)) || fail "exec duration must be an integer between 0 and 86400 seconds"
+
   require_github_hosted_runner
   [[ "$(id -u)" != "0" ]] || fail "storage CLI acceptance must execute haco as the ordinary runner user"
 
@@ -155,7 +161,7 @@ PY
     "$CLI_ROOT/controller.out" \
     "$CLI_ROOT/controller.err"
 
-  python3 tools/test_environment_exec.py "$HACO_BIN" haco/ubuntu-26.04 --duration-seconds 300
+  python3 tools/test_environment_exec.py "$HACO_BIN" haco/ubuntu-26.04 --duration-seconds "$exec_duration_seconds"
   incus storage show "$POOL" --project "$PROJECT" >/dev/null
   assert_incus_managed_storage
   [[ "$(cat "$WORKSPACE/from-environment.txt")" == "from-environment" ]] || fail "workspace data changed during pool reuse"
@@ -272,8 +278,8 @@ cleanup() {
 
 case "${1:-}" in
   setup) setup ;;
-  test) run_test ;;
+  test) run_test "${@:2}" ;;
   diagnostics) diagnostics ;;
   cleanup) cleanup ;;
-  *) echo "usage: $0 <setup|test|diagnostics|cleanup>" >&2; exit 2 ;;
+  *) echo "usage: $0 <setup|test [duration-seconds]|diagnostics|cleanup>" >&2; exit 2 ;;
 esac
