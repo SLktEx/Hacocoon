@@ -238,10 +238,11 @@ print("clean")`)
 	}
 	must(envs.DeleteTemporary(ctx, env.Name, work))
 	must(envs.DeleteTemporary(ctx, next.Name, nextWork))
+	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory)
 	images, err := manager.List(ctx)
 	must(err)
 	for _, image := range images {
-		if image.Name == base {
+		if image.Name == base || image.Name == managedBase {
 			must(manager.Delete(ctx, image.Identity))
 		}
 	}
