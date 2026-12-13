@@ -263,7 +263,9 @@ func local(ctx context.Context, approval capabilityapp.ApprovalProvider) (*App, 
 		Cache:               &cache.Workflow{Settings: cacheSettings, Catalog: store, Collector: environments, Cleaner: resources, Recoverer: resources, Emptier: environments},
 		Workflow:            &workflow.Service{Repositories: repositories, Environments: environments, Stores: resources},
 		Creation:            &creation.Service{Catalog: store, Images: runtime, Workspaces: repositories, Environments: environments, Snapshots: restorer},
-		InitialImage:        incusProvider.EnsureStandardImage,
+		InitialImage: func(ctx context.Context) (core.BaseName, error) {
+			return incusProvider.EnsureDevelopmentImage(ctx, filepath.Join(root, "initial-image"))
+		},
 		Networks:            networks,
 		transferCatalog:     store,
 		BaseBuild:           &basebuild.Service{Environments: environments},

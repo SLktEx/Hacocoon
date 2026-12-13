@@ -103,7 +103,7 @@ Never add a raw command-line log alongside the sanitized form. Arguments that ma
 ## Errors
 
 Initial default-Image setup reports the fixed stages `default_image_read`,
-`default_image_project`, `default_image_resolve`, `default_image_copy` and
+`default_image_project`, `default_image_resolve`, `default_image_copy`, `default_image_build` and
 `default_image_write` through the existing setup progress stream and controller
 logger. They distinguish preference reading, project reconciliation, Image
 resolution/copy and preference persistence. An existing default skips acquisition
@@ -113,6 +113,61 @@ or catalog values. The controller remains the sole setup ERROR owner. Observatio
 preserves operation order, cancellation handling and error causes, without retry,
 repair or cleanup. These stages do not identify the cause of earlier failures
 whose substep evidence was not retained.
+
+For a failed initial Image build, that same owning ERROR includes the allowlisted
+`initial_image_phase` and `initial_image_reason`, numeric `exit_code` (-1 when
+unobserved), `stdout_bytes`/`stderr_bytes` and truncation booleans. Phases distinguish
+receipt handling, preparation, build, result validation, publication and cleanup;
+reasons distinguish missing/malformed/truncated output, nonzero exit, cancellation
+and unconfirmed state. A validated typed build result may add fixed `build_stage`
+and `build_state`. The private initialization receipt retains this same diagnostic
+projection. It contains no output bodies, raw errors, arguments or environments,
+and grants no retry or recovery authority. Existing CI failure diagnostics may
+project these validated fields before fixture cleanup; they preserve the original
+failure and never expose the full receipt or arbitrary child output.
+
+The initial-receipt observer accepts only the fixed `installed` or `incus-fixture`
+location, not a file path or an environment-variable override. Installed mode walks
+`/var/lib/hacocoon/initial-image/result.json`; fixture mode walks the fixed
+`haco-root/initial-image/result.json` beneath the existing private fixture working
+directory. Each directory is opened without following links, checked for the
+current owner and forbidden write permissions, and used as the descriptor for the
+next component. The fixture anchor and receipt directory must be private. The
+single-link private regular receipt is opened without following links or blocking
+on a FIFO, and at most 64 KiB is accepted. These reads never create or repair state.
+
+After setup failure, the existing CI observer can additionally inspect the one
+Packer receipt named by that private initialization record. It verifies the
+trusted Host role and recorded incarnation before and after reading, and accepts
+only a private, single-link regular receipt in the exact build directory. The
+projection contains fixed receipt/build/import states, a fixed import error
+category, and booleans for a returned revision/builder. Identities, names, paths,
+digests, raw errors and output bodies are omitted. The import request marker is
+durable intent, not proof that the controller received it. Missing or malformed
+observations never authorize replay or establish success.
+
+Only a `failed` Packer receipt at stage `init` adds the fixed `init_error`:
+`plugin-rate-limit`, `plugin-version-unavailable` or `unclassified`. The reader
+matches the same specific [Packer 1.16.0 messages](https://github.com/hashicorp/packer/blob/v1.16.0/packer/plugin-getter/plugins.go)
+as the existing native fixture, from a complete, validated execution record with
+at most 16 KiB per stream. Missing, malformed, truncated, oversized, conflicting
+or unknown output stays unclassified; a generic HTTP 403 does not establish rate
+limiting. Both receiving boundaries validate this enum and its failed/init scope.
+No output text leaves the reader, and observation writes no state. This improves the next observation without
+establishing the cause of historical failures or authorizing retry, plugin
+installation, build replay, cleanup or a changed deadline.
+
+Incus observations wait at most ten seconds per fixed command. The Windows fresh
+installer failure path first observes the running distribution list, then runs
+the same reader only for its newly owned, already-running distribution, with a
+60-second observation timeout. It performs no login, setup, restart or repair.
+The running-list check is a point-in-time observation, not an atomic WSL
+no-start guarantee if the distribution stops before the read command enters it.
+Command captures use private temporary files and bounded reads; accepted
+documents are at most 8 KiB. These are read/acceptance bounds, not hard limits on
+all temporary capture writes. The original installation failure survives observer
+and output errors. This observer does not copy the controller journal or full
+receipt into public logs.
 
 The Windows tunnel's owned companion reports process failures once with
 `operation=windows_tunnel_companion`, fixed `stage` (pipe/start/prepare/wait),

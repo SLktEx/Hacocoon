@@ -20,6 +20,7 @@ import (
 
 	"github.com/SLktEx/Hacocoon/internal/adapters/incus"
 	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
+	"github.com/SLktEx/Hacocoon/internal/controller/transport"
 	"github.com/SLktEx/Hacocoon/internal/core"
 )
 
@@ -76,8 +77,17 @@ func finishBuild(ctx context.Context, directory, id string, request basebuild.Im
 	if runErr != nil {
 		if value, ok := record["execution"]; ok {
 			data, _ := json.Marshal(value)
-			var execution core.ExecutionResult
-			if json.Unmarshal(data, &execution) == nil {
+			// This private worker schema is independent of Core's public JSON.
+			var wire struct {
+				ExitCode        int    `json:"exit_code"`
+				Stdout          string `json:"stdout"`
+				Stderr          string `json:"stderr"`
+				StdoutTruncated bool   `json:"stdout_truncated"`
+				StderrTruncated bool   `json:"stderr_truncated"`
+			}
+			if json.Unmarshal(data, &wire) == nil {
+				execution := core.ExecutionResult{ExitCode: wire.ExitCode, Stdout: wire.Stdout, Stderr: wire.Stderr,
+					StdoutTruncated: wire.StdoutTruncated, StderrTruncated: wire.StderrTruncated}
 				if len(execution.Stdout) > 16384 {
 					execution.Stdout = execution.Stdout[:16384]
 					execution.StdoutTruncated = true
@@ -127,6 +137,9 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	}
 	record["state"] = "import-pending"
 	record["import_builder"] = "build-" + id
+	// Record only fixed diagnostics at existing persistence boundaries. A
+	// validation refusal must not acquire a new write or cleanup side effect.
+	record["import_step"] = "request"
 	if e = saveReceipt(directory, record); e != nil {
 		return result, core.ErrRecoveryRequired
 	}
@@ -135,6 +148,7 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	// Unknown responses retain both the exact import builder identity and artifact.
 	if importErr != nil || imported.State != "ready" || imported.Base.Name != name || imported.Base.Revision == "" {
 		record["state"] = "recovery-required"
+		record["import_error"] = importFailureReason(importErr)
 		persistErr := saveReceipt(directory, record)
 		if imported.Base.Name == name {
 			result.Base = imported.Base
@@ -143,6 +157,7 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	}
 	result.Base = imported.Base
 	record["state"] = "imported"
+	record["import_step"] = "cleanup"
 	if e = saveReceipt(directory, record); e != nil {
 		return result, core.ErrRecoveryRequired
 	}
@@ -164,6 +179,36 @@ func importArtifact(ctx context.Context, directory, id string, request basebuild
 	}
 	imported.Stage = ""
 	return imported, nil
+}
+
+// The public controller already supplies fixed status codes. Preserve only a
+// known category in the private receipt; never its arbitrary Message or Error.
+func importFailureReason(err error) string {
+	var status *control.StatusError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.As(err, &status):
+		switch status.Code {
+		case "invalid_argument", "not_found", "already_exists", "unsupported", "unavailable", "denied", "busy", "incompatible_state", "recovery_required", "internal":
+			return status.Code
+		}
+	case errors.Is(err, control.ErrProtocol):
+		return "protocol"
+	case errors.Is(err, control.ErrUnavailable), errors.Is(err, core.ErrRuntimeUnavailable), errors.Is(err, core.ErrStorageUnavailable):
+		return "unavailable"
+	case errors.Is(err, core.ErrUnsupported):
+		return "unsupported"
+	case errors.Is(err, core.ErrInvalidArgument):
+		return "invalid_argument"
+	case errors.Is(err, os.ErrPermission):
+		return "permission"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "incomplete_stream"
+	}
+	return "unconfirmed"
 }
 
 func readReceipt(directory string) (map[string]any, error) {

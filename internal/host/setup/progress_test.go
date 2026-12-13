@@ -45,7 +45,7 @@ func TestHostToolsStageIsPreserved(t *testing.T) {
 }
 
 func TestDefaultImageStagesArePreserved(t *testing.T) {
-	for _, stage := range []string{"default_image_read", "default_image_project", "default_image_resolve", "default_image_copy", "default_image_write"} {
+	for _, stage := range []string{"default_image_read", "default_image_project", "default_image_resolve", "default_image_copy", "default_image_build", "default_image_write"} {
 		t.Run(stage, func(t *testing.T) {
 			var events []Event
 			ctx := Observe(context.Background(), func(e Event) { events = append(events, e) })

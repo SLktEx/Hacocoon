@@ -18,7 +18,7 @@ doctorは非対応版を報告し、6.0互換はベストエフォートで保�
 
 | 機能 | 状態 | 使える範囲・制約・残課題 |
 |---|---|---|
-| [通常の開発環境](design/default-development-session.ja.md) | 実装済み | 既定Imageを使う共通作成、最後に開いた環境の再開、変更できない構成。登録0件も対応。進捗と選択済み所有者のSSH検査を維持。広範な導入済み・desktop検証は別。 |
+| [通常の開発環境](design/default-development-session.ja.md) | 実装済み | 既定Imageを使う共通作成、最後に開いた環境の再開、変更できない構成。新規setupは通常Packer/importで管理OpenSSH Imageを準備し、既存選択とdefault-deny Policyを保持。初期化結果が不明なら自動再実行せず記録を保持。登録0件も対応。新規default-denyでのWindows SSH受入は未実施。広範な導入済み・desktop検証は別。 |
 | [Experimental VS Code](reference/experimental-vscode.ja.md) | 実装済み | 共通YAMLサブツリーをエディタ・ファイル・JSONから編集。EnvのRemote settingsと、依存先を含む日数・pre-release・固定版によるExtension選択。安定版・既定serverパス・Linux x64/arm64が対象。実Marketplace・エディタ・Windows/WSLでの受け入れ確認は未実施。 |
 | [Host の標準ツール](design/trusted-host.ja.md#host-の標準ツール) | 実装済み | 通常のローカル setup がユーザースクリプトの前に Git/gh と固定版 containerd/nerdctl/BuildKit を導入。管理対象 OCI データと Host 内のソケットを利用し、再 setup はデータを保持。公開版 Windows インストーラー、arm64 実機、独自の既存導入環境の確認は別途必要。 |
 | [日常操作・setup診断](reference/daily-workflow.ja.md) | 実装済み | 制限付きの進捗・相関IDをstderrへ出力し、最終応答を検証。切断後も処理終了まで排他を保持し、非対話の確認は入力待ちしない。専用Linuxでの検証とWindows既定エントリー・IDEの確認は別。 |

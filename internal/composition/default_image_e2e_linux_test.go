@@ -16,9 +16,10 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/state"
 )
 
-// Uses the ordinary bootstrap image path with a private preferences catalog.
-// It downloads into the normal Incus image cache but neither reinstalls the
-// trusted Host nor alters any existing Environment or user's default setting.
+// Verifies the raw standard-image acquisition and atomic preference contract.
+// This deliberately supplies the raw acquisition hook; it does not exercise the
+// managed OpenSSH recipe used by fresh Host setup. It neither reinstalls the
+// trusted Host nor alters an existing Environment or user's default setting.
 func TestRealIncusInitialDefaultImageE2E(t *testing.T) {
 	if os.Getenv("HACO_E2E_INCUS_RESUME") != "1" {
 		t.Skip("requires opt-in real Incus host and standard image download access")
@@ -55,5 +56,5 @@ func TestRealIncusInitialDefaultImageE2E(t *testing.T) {
 	if err := app.initializeDefaultImage(ctx); err != nil {
 		t.Fatal("repeat bootstrap failed", err)
 	}
-	t.Log("PASS normal bootstrap standard Image acquisition, persisted initial default and repeat setup; existing Host/catalog untouched")
+	t.Log("PASS raw standard Image acquisition, persisted initial default and repeat setup; existing Host/catalog untouched; managed OpenSSH setup is separate")
 }

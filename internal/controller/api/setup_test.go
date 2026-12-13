@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SLktEx/Hacocoon/internal/controller/transport"
+	"github.com/SLktEx/Hacocoon/internal/host"
 	"github.com/SLktEx/Hacocoon/internal/host/recipes"
 )
 
@@ -177,5 +178,37 @@ func TestSetupRecipeIntentAndSanitizedFailure(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "Trusted Host customization failed") {
 		t.Fatal("missing owning failure event")
+	}
+}
+
+func TestSetupInitialImageFailureLogsOnlyFixedDiagnosis(t *testing.T) {
+	old := logging.Root()
+	var logs bytes.Buffer
+	logging.SetRoot(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { logging.SetRoot(old) })
+	path := doctorTestSocket(t, func(s *control.Server) {
+		_ = RegisterSetup(s, setupServiceFunc(func(context.Context) error {
+			output := host.Result{ExitCode: 203, Stdout: "PRIVATE stdout", Stderr: "PRIVATE stderr", StdoutBytes: 1024, StderrBytes: 4096, StderrTruncated: true}
+			return recipes.InitialImageFailure("result", "empty", &output, errors.New("PRIVATE backend error"))
+		}))
+	})
+	client, _ := NewClient(path)
+	err := client.SetupHost(context.Background(), recipes.Update{})
+	if err == nil || strings.Contains(err.Error(), "PRIVATE") || strings.Contains(logs.String(), "PRIVATE") {
+		t.Fatal("initial Image output escaped the private boundary", err)
+	}
+	var failures int
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var event map[string]any
+		if json.Unmarshal([]byte(line), &event) != nil || event["level"] != "ERROR" {
+			continue
+		}
+		failures++
+		if event["initial_image_phase"] != "result" || event["initial_image_reason"] != "empty" || event["exit_code"] != float64(203) || event["stdout_bytes"] != float64(1024) || event["stderr_bytes"] != float64(4096) || event["stderr_truncated"] != true {
+			t.Fatal("missing owning bounded diagnostic", event)
+		}
+	}
+	if failures != 1 {
+		t.Fatal("setup failure must have exactly one ERROR owner", failures)
 	}
 }

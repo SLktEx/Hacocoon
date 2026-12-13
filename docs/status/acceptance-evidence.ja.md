@@ -6,6 +6,81 @@
 
 成功・失敗・スキップは試験構成に結び付けて読みます。同じ実行内の一部成功や後続の成功だけで、別の失敗原因が解決したとは判断しません。日々の実行ログを追記するのではなく、判断を変える証拠と未解決事項だけを更新します。
 
+<a id="initial-image-setup-failure"></a>
+## 初期Image準備を通常導入へ組み込んだ候補の失敗
+
+初回SSH候補 `ff256a6120cde8b1162b924f0677d405bf69150b`
+（[#783](https://github.com/SLktEx/Hacocoon/pull/783)、main
+`d79f7219347299da45f9759d69c5b7457bc57464` 上の検証mergeは
+`d3a79ebad5abca38611fd01c3fc3fdbb3feadfb5`）は、**通常のsetupに失敗**しました。
+[Ubuntu installer](https://github.com/SLktEx/Hacocoon/actions/runs/49051986779/job/150882971026)、
+[Incus Coreの利用経路](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971102)、
+[Host coverageの利用経路](https://github.com/SLktEx/Hacocoon/actions/runs/49051986857/job/150882970982)
+で `default_image_build` へ到達後、`recovery_required` となりました。
+取得できたログだけでは、内部のPacker・公開処理の失敗箇所は分かりませんでした。
+
+[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49051986748)は、
+native・component・packageの3件が成功、製品操作8件が同じsetup段階で失敗し、
+証拠集約も失敗して終了しました。更新試験の前提となるv0.62.0の導入は成功しましたが、
+候補への更新が失敗し、その後の保持データ検証には到達していません。
+fresh-default SSHのmarker、previewの実行、初期Imageの所有資源削除の成功は確認できませんでした。
+取得した段階別の時刻から、15分のsetup timeoutとは判定していません。
+
+一方、同じ候補の[必須Packer試験](https://github.com/SLktEx/Hacocoon/actions/runs/49051986764/job/150882971040)
+は380.78秒で成功し、配布OpenSSH/nerdctl/Dockerレシピ、通常CLIのbuild/import、
+非rootのオフラインDockerと保持データからの続行を確認しました。
+Go test workflowの11件も成功しましたが、lintではstaticcheckの2指摘が出ました。
+したがって、レシピ単体とcomponentの成功を通常導入の成功とは扱いません。
+この候補はmainへ統合せず、失敗したworkflowの無条件再実行もしていません。
+後続の診断候補は、検証済みの段階・理由・終了コード・バイト数・切捨て有無だけを残し、
+subprocessの非公開本文は出しません。通常の配布物による経路が実際に成功するまで、
+fresh default-denyの初回SSHは未検証です。
+
+<a id="integrated-practical-acceptance"></a>
+## mainへ統合したDocker・長時間実行・Windowsの受入
+
+2026-12-13、次の2変更をmainへ統合しました。以下の各sourceでは全43 check runが
+初回で成功しています。以前の候補の失敗や取消を成功に変更するものではありません。
+
+[#782](https://github.com/SLktEx/Hacocoon/pull/782)のsource
+`8b4a0b7c732867a648e5821e9a7891b8744e3f97`、checked merge
+`32d5af609b9e07409b9e66275465074c6beb360a`は、
+`a827116446a0f1a6ebdcddf0bb26a54df75b299b`として統合しました。
+[実Packerジョブ](https://github.com/SLktEx/Hacocoon/actions/runs/49046852340/job/150866243063)
+で配布OpenSSH/nerdctl/Docker 29.10.2レシピをbuild/importし、
+`TestRealIncusPackerBaseBuildE2E`が382.25秒で成功しました。通常Environment 1個で
+オフラインのUID 1000コンテナ処理を2回実行しました。Dockerの起動・情報取得、
+明示停止、Docker稼働中からのEnvironment停止・再開、再開時にDockerが自動起動しないこと、
+imageとWorkspaceの保持、明示再開後の続行、所有資源の削除が成功しました。
+Host上のDockerやCodex推論ではなく、Hacocoon内の実Dockerです。
+Snapshot・copy後のDocker runtime互換性は別の未検証項目です。
+
+[#781](https://github.com/SLktEx/Hacocoon/pull/781)のsource
+`daa1434860d278e8e7c861e03f0ab2ff00352f4a`、上記main上のchecked merge
+`6fae4207bccbe16af6016a75afdee4ab91539f41`は、
+`d79f7219347299da45f9759d69c5b7457bc57464`として統合しました。
+[ストレージ・CLIジョブ](https://github.com/SLktEx/Hacocoon/actions/runs/49049210280/job/150874025993)
+で900秒の無出力区間、出力の完全一致、終了コード7を確認しました。
+単調時計で測った `haco exec` 呼び出し全体は **900.098秒** でした。
+バイナリstream、PTYの編集・サイズ変更・復元、取消対象の不在、Environment保持、
+停止済み実行の拒否、pool trim、所有資源の削除も成功しました。
+既存の25分のジョブ上限と取消契約は維持し、切断後も継続・再接続するジョブ機構は追加していません。
+
+同sourceの[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49049210316)
+も全12 jobが成功しました。実SSH・VS Code編集・端末、preview、転送、通信制御、
+WSL再起動、v0.62.0からの更新、保持データの復旧を確認しています。範囲を限定した診断で
+Edgeのversion `[158,0,4370,61]`、終了0、markerあり、4,106 msを観測しました。
+Windows compactionでは割当量8,434,745,344 bytesが5,628,755,968 bytesとなり、
+**2,805,989,376 bytesを回収**しました。再開とWorkspace・OCI・Snapshotの保持も成功しています。
+圧縮や重複排除の削減量ではありません。SSHはゲストのroot、別のDocker処理はUID 1000であり、
+両方を合わせて人間とAIの所有権引き継ぎを検証したとは扱いません。
+
+以前のEdge timeoutとWindows導入の停止原因は未解明です。初回導入ジョブは候補の置き換えに
+よって55分後に取消となりましたが、導入stepの終端結果はなく、取消後もログを取得できませんでした。
+後の成功から原因を確定しません。これらのhosted結果は、利用者PC、物理Windows再起動、
+fresh default-denyでの初回SSH、認証付きCodex、30/60分の実行、4/10/20環境同時稼働、
+大容量の性能、正式リリースを確認した証拠ではありません。
+
 <a id="persistent-exec-duration"></a>
 ## 永続Environmentでの5分間のコマンド実行
 

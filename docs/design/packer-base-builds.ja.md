@@ -92,6 +92,15 @@ Base名、image fingerprint、artifact hash/size、段階、controller側の `bu
 `--json` は状態と保持identityを返します。source・子process出力・認証情報を
 controllerのログには入れません。
 
+既存の import 記録の保存時に、固定の `import_step` も記録します。importer 呼出前は
+`request`、検証済みの ready 応答を受けた後は `cleanup` です。importer の失敗・不確かな
+応答には、既知の型付きエラー／状態コードだけから分類した `import_error` を加え、任意の
+エラー文言は保存しません。検証で拒否した後の保存処理や、import・cleanup の追加呼出しは
+行いません。request 記録は実行意図であり、controller の受理を証明しません。項目の欠落は
+未観測であり、imported 記録だけでは転送ファイルの後始末完了を証明できません。
+CI へ公開する上限付きの項目と、読取専用の所有権確認は
+[ログ](../reference/logging.ja.md)で定義します。
+
 HCL不正、init／plugin／provisioner失敗、中断、export失敗、nested cleanup失敗では
 importを開始しません。変更結果が不明ならreceiptとresourceを復旧必要として保持します。
 stream中断やimport応答不明でもartifactとcontroller identityを残し、

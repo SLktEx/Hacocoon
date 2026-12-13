@@ -78,36 +78,41 @@ func TestHistoricalBaseNamesRemainInspectableAndTagsRemovable(t *testing.T) {
 	for _, name := range []string{strings.Repeat("a", 51), strings.Repeat("a", 63), "tools.", "tools-"} {
 		for _, description := range []string{builtBaseDescription, imageTagDescription} {
 			t.Run(name+"/"+description, func(t *testing.T) {
-				alias := baseAlias{Name: builtBasePrefix + name, Target: testFingerprintA, Description: description, Type: "container"}
-				image := baseImage{Fingerprint: testFingerprintA, Type: "container", Properties: map[string]string{"user.hacocoon.kind": "base-image", "user.hacocoon.base-name": name, "user.hacocoon.build-instance": testEnvironmentInstance}}
-				deletes := 0
-				r := New(&fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
-					var value any
-					switch {
-					case len(args) > 3 && args[2] == "GET" && strings.Contains(args[3], "/aliases?"):
-						value = []baseAlias{alias}
-					case len(args) > 3 && args[2] == "GET" && strings.Contains(args[3], "/images/"+testFingerprintA):
-						value = image
-					case len(args) > 3 && args[2] == "DELETE" && strings.Contains(args[3], "/aliases/"+alias.Name+"?") && description == imageTagDescription:
-						deletes++
-						return host.Result{}, nil
-					default:
-						t.Fatal("unexpected historical-name operation", args)
-					}
-					raw, err := json.Marshal(value)
-					return host.Result{Stdout: string(raw)}, err
-				}})
-				p := &BaseProvider{Runtime: r, sources: map[core.BaseName]string{}}
-				info, err := p.InspectBase(context.Background(), core.BaseName(name))
-				if err != nil || info.Name != core.BaseName(name) || info.Revision != core.BaseRevision("sha256:"+testFingerprintA) {
-					t.Fatal("historical identity became unreadable", info, err)
-				}
-				if description == imageTagDescription {
-					if err := p.RemoveImageTag(context.Background(), core.BaseName(name)); err != nil || deletes != 1 {
-						t.Fatal("historical owned tag could not be removed", err, deletes)
-					}
-				}
+				checkHistoricalBaseName(t, name, description)
 			})
+		}
+	}
+}
+
+func checkHistoricalBaseName(t *testing.T, name, description string) {
+	t.Helper()
+	alias := baseAlias{Name: builtBasePrefix + name, Target: testFingerprintA, Description: description, Type: "container"}
+	image := baseImage{Fingerprint: testFingerprintA, Type: "container", Properties: map[string]string{"user.hacocoon.kind": "base-image", "user.hacocoon.base-name": name, "user.hacocoon.build-instance": testEnvironmentInstance}}
+	deletes := 0
+	r := New(&fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
+		var value any
+		switch {
+		case len(args) > 3 && args[2] == "GET" && strings.Contains(args[3], "/aliases?"):
+			value = []baseAlias{alias}
+		case len(args) > 3 && args[2] == "GET" && strings.Contains(args[3], "/images/"+testFingerprintA):
+			value = image
+		case len(args) > 3 && args[2] == "DELETE" && strings.Contains(args[3], "/aliases/"+alias.Name+"?") && description == imageTagDescription:
+			deletes++
+			return host.Result{}, nil
+		default:
+			t.Fatal("unexpected historical-name operation", args)
+		}
+		raw, err := json.Marshal(value)
+		return host.Result{Stdout: string(raw)}, err
+	}})
+	p := &BaseProvider{Runtime: r, sources: map[core.BaseName]string{}}
+	info, err := p.InspectBase(context.Background(), core.BaseName(name))
+	if err != nil || info.Name != core.BaseName(name) || info.Revision != core.BaseRevision("sha256:"+testFingerprintA) {
+		t.Fatal("historical identity became unreadable", info, err)
+	}
+	if description == imageTagDescription {
+		if err := p.RemoveImageTag(context.Background(), core.BaseName(name)); err != nil || deletes != 1 {
+			t.Fatal("historical owned tag could not be removed", err, deletes)
 		}
 	}
 }

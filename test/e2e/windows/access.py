@@ -73,6 +73,8 @@ def verify_acceptance_result(name, result, require_vscode=False):
         raise RuntimeError(f'{name} did not report its acceptance assertions')
     if name == 'test_windows_environment_ssh.ps1' and require_vscode and 'VS CODE REMOTE ENVIRONMENT: PASS' not in result.stdout:
         raise RuntimeError('Real VS Code acceptance did not report its assertions')
+    if name == 'test_windows_environment_ssh.ps1' and require_vscode and 'FRESH DEFAULT IMAGE / DEFAULT-DENY / WINDOWS SSH: PASS' not in result.stdout:
+        raise RuntimeError('Fresh default Image SSH acceptance did not report its assertions')
 
 
 def run_in_host_terminal(driver, checks):
