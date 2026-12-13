@@ -62,7 +62,7 @@ cleanup() {
 trap cleanup EXIT
 
 run_host_setup() {
-  local setup_exit
+  local setup_exit diagnostics="$PWD/tools/ci_diagnostics.py"
   if "$haco" setup; then
     return 0
   else
@@ -70,7 +70,7 @@ run_host_setup() {
   fi
   # Keep the original failure, and observe only fixed receipt fields before
   # cleanup removes this journey's private state. Never print private output.
-  python3 tools/ci_diagnostics.py --initial-image-result "$HACO_ROOT/initial-image/result.json" --packer-result || \
+  (cd "$root" && python3 "$diagnostics" --initial-image-result incus-fixture --packer-result) || \
     printf '%s\n' '{"operation":"initial_image_receipt","state":"unavailable"}' >&2
   return "$setup_exit"
 }

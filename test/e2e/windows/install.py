@@ -152,7 +152,7 @@ def observe_failed_initial_image() -> None:
             with tempfile.TemporaryFile() as output:
                 observed = subprocess.run(
                     ["wsl.exe", "-d", INSTANCE, "-u", "root", "--exec", "python3", "-I", "-",
-                     "--initial-image-result", "/var/lib/hacocoon/initial-image/result.json", "--packer-result"],
+                     "--initial-image-result", "installed", "--packer-result"],
                     input=helper.read_bytes(), stdout=subprocess.DEVNULL, stderr=output, timeout=60,
                 )
                 output.seek(0)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,25 @@ from unittest.mock import patch
 from ci_diagnostics import (PACKER_RECEIPT_READER, initial_image_result, inventory,
                             packer_result, parse_initial_image_projection, probe)
 from ci_report import write_report
+
+
+@contextmanager
+def initial_receipt_fixture():
+    previous = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root / "haco-root"
+            state.mkdir(mode=0o700)
+            directory = state / "initial-image"
+            directory.mkdir(mode=0o700)
+            os.chdir(root)
+            try:
+                yield directory / "result.json"
+            finally:
+                os.fchdir(previous)
+    finally:
+        os.close(previous)
 
 
 class DiagnosticsTests(unittest.TestCase):
@@ -94,9 +114,76 @@ class InitialImageDiagnosticsTests(unittest.TestCase):
                 "stdout_truncated": False, "stderr_truncated": True,
                 "build_stage": "build", "build_state": "recovery-required"}
 
-    def test_only_validated_fields_leave_the_private_receipt(self):
+    def test_arbitrary_cli_paths_are_rejected_before_reading(self):
+        helper = Path(__file__).with_name("ci_diagnostics.py").resolve()
+        with initial_receipt_fixture() as path:
+            self.record(path, {"state": "failed"})
+            for value in (str(path), "../result.json", "/etc/shadow", "", "installed/../incus-fixture"):
+                with self.subTest(value=value), patch("ci_diagnostics.os.open") as opened:
+                    self.assertEqual(initial_image_result(value)["state"], "invalid")
+                    opened.assert_not_called()
+                completed = subprocess.run([sys.executable, str(helper), "--initial-image-result", value],
+                                           capture_output=True, text=True, timeout=5)
+                self.assertEqual(completed.returncode, 2)
+                self.assertEqual(completed.stdout, "")
+                self.assertNotIn('"receipt_state"', completed.stderr)
+            self.assertEqual(json.loads(path.read_text()), {"state": "failed"})
+
+    def test_fixed_installed_location_uses_only_literal_components(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "result.json"
+            root = Path(tmp)
+            directory = root / "var" / "lib" / "hacocoon" / "initial-image"
+            directory.mkdir(mode=0o700, parents=True)
+            self.record(directory / "result.json", {"state": "succeeded"})
+            opened = []
+            original_open = os.open
+            def open_installed(name, flags, **kwargs):
+                opened.append(name)
+                return original_open(root if name == "/" else name, flags, **kwargs)
+            with patch("ci_diagnostics.os.open", side_effect=open_installed):
+                self.assertEqual(initial_image_result("installed")["receipt_state"], "succeeded")
+            self.assertEqual(opened, ["/", "var", "lib", "hacocoon", "initial-image", "result.json"])
+
+    def test_directory_links_permissions_and_foreign_owners_are_refused(self):
+        for component in ("haco-root", "initial-image"):
+            with self.subTest(component=component), initial_receipt_fixture() as path:
+                self.record(path, {"state": "failed"})
+                directory = path.parent.parent if component == "haco-root" else path.parent
+                retained = directory.with_name(component + "-retained")
+                directory.rename(retained)
+                directory.symlink_to(retained, target_is_directory=True)
+                self.assertEqual(initial_image_result("incus-fixture")["state"], "unavailable")
+        for level, mode in ((2, 0o755), (1, 0o777), (0, 0o755)):
+            with self.subTest(level=level, mode=mode), initial_receipt_fixture() as path:
+                self.record(path, {"state": "failed"})
+                directory = path.parents[level]
+                directory.chmod(mode)
+                self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
+        with initial_receipt_fixture() as path:
+            self.record(path, {"state": "failed"})
+            owner = os.geteuid()
+            with patch("ci_diagnostics.os.geteuid", return_value=owner + 1):
+                self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
+
+    def test_parent_replacement_cannot_redirect_the_opened_receipt(self):
+        with initial_receipt_fixture() as path:
+            self.record(path, {"state": "failed"})
+            outside = path.parents[2] / "outside"
+            outside.mkdir(mode=0o700)
+            self.record(outside / "result.json", {"state": "succeeded"})
+            original_open = os.open
+            def replace_parent(name, flags, **kwargs):
+                if name == "result.json":
+                    self.assertIn("dir_fd", kwargs)
+                    path.parent.rename(path.parent.with_name("retained"))
+                    path.parent.symlink_to(outside, target_is_directory=True)
+                return original_open(name, flags, **kwargs)
+            with patch("ci_diagnostics.os.open", side_effect=replace_parent):
+                self.assertEqual(initial_image_result("incus-fixture")["receipt_state"], "failed")
+            self.assertEqual(json.loads((outside / "result.json").read_text()), {"state": "succeeded"})
+
+    def test_only_validated_fields_leave_the_private_receipt(self):
+        with initial_receipt_fixture() as path:
             diagnostic = self.diagnostic()
             self.record(path, {"state": "failed", "stage": "build",
                                "builder": "haco-packer-" + "a" * 32, "diagnostic": diagnostic,
@@ -104,20 +191,19 @@ class InitialImageDiagnosticsTests(unittest.TestCase):
                                "execution": {"stdout": "Authorization: private", "stderr": "private-output"}})
             expected = {"operation": "initial_image_receipt", "state": "observed", "receipt_state": "failed",
                         "build_stage": "build", "builder_present": True, "diagnostic": diagnostic}
-            self.assertEqual(initial_image_result(path), expected)
+            self.assertEqual(initial_image_result("incus-fixture"), expected)
             completed = subprocess.run([sys.executable, str(Path(__file__).with_name("ci_diagnostics.py")),
-                                        "--initial-image-result", str(path)], capture_output=True, text=True, timeout=5)
+                                        "--initial-image-result", "incus-fixture"], capture_output=True, text=True, timeout=5)
             self.assertEqual(completed.returncode, 0)
             self.assertEqual(completed.stdout, "")
             self.assertEqual(json.loads(completed.stderr), expected)
             self.assertNotIn("private", completed.stderr)
 
     def test_absent_diagnostics_are_distinct_from_invalid_receipts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "result.json"
-            self.assertEqual(initial_image_result(path)["state"], "missing")
+        with initial_receipt_fixture() as path:
+            self.assertEqual(initial_image_result("incus-fixture")["state"], "missing")
             self.record(path, {"state": "running"})
-            result = initial_image_result(path)
+            result = initial_image_result("incus-fixture")
             self.assertEqual(result["state"], "observed")
             self.assertEqual(result["receipt_state"], "running")
             self.assertNotIn("diagnostic", result)
@@ -125,11 +211,10 @@ class InitialImageDiagnosticsTests(unittest.TestCase):
                         b'{"state":"failed","private":"\xff"}', b' ' * ((64 << 10) + 1)):
                 with self.subTest(raw_prefix=raw[:20]):
                     path.write_bytes(raw)
-                    self.assertEqual(initial_image_result(path)["state"], "invalid")
+                    self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
 
     def test_malformed_diagnostic_fields_are_not_public_strings(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "result.json"
+        with initial_receipt_fixture() as path:
             for key, value in (("phase", "private-output"), ("reason", "private-output"),
                                ("exit_code", True), ("exit_code", -2), ("exit_code", 256),
                                ("stdout_bytes", -1), ("stderr_bytes", 1 << 63),
@@ -140,31 +225,29 @@ class InitialImageDiagnosticsTests(unittest.TestCase):
                     diagnostic = self.diagnostic()
                     diagnostic[key] = value
                     self.record(path, {"state": "failed", "diagnostic": diagnostic})
-                    result = initial_image_result(path)
+                    result = initial_image_result("incus-fixture")
                     self.assertEqual(result, {"operation": "initial_image_receipt", "state": "invalid"})
             for value in ({"state": "private-output"}, {"state": "failed", "stage": ["private"]},
                           {"state": "failed", "builder": "../../private"}):
                 self.record(path, value)
-                self.assertEqual(initial_image_result(path)["state"], "invalid")
+                self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
 
     def test_links_nonregular_files_and_public_modes_are_not_read(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            retained = root / "retained"
+        with initial_receipt_fixture() as path:
+            retained = path.parent / "retained"
             self.record(retained, {"state": "failed"})
-            path = root / "result.json"
             path.symlink_to(retained)
-            self.assertEqual(initial_image_result(path)["state"], "unavailable")
+            self.assertEqual(initial_image_result("incus-fixture")["state"], "unavailable")
             path.unlink()
             os.link(retained, path)
-            self.assertEqual(initial_image_result(path)["state"], "invalid")
+            self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
             path.unlink()
             os.mkfifo(path, 0o600)
-            self.assertEqual(initial_image_result(path)["state"], "invalid")
+            self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
             path.unlink()
             self.record(path, {"state": "failed"})
             path.chmod(0o644)
-            self.assertEqual(initial_image_result(path)["state"], "invalid")
+            self.assertEqual(initial_image_result("incus-fixture")["state"], "invalid")
             self.assertEqual(json.loads(retained.read_text()), {"state": "failed"})
 
     def test_existing_setup_wrapper_preserves_exit_and_never_retries(self):
@@ -188,9 +271,9 @@ class InitialImageDiagnosticsTests(unittest.TestCase):
                     calls.write_text("")
                     environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
                                        HACO_TEST_CLI=str(haco), HACO_ROOT=str(root / "private"),
-                                       HACO_TEST_CALLS=str(calls), HACO_TEST_EXIT=str(setup_exit),
+                                       HACO_TEST_ROOT=str(root), HACO_TEST_CALLS=str(calls), HACO_TEST_EXIT=str(setup_exit),
                                        HACO_TEST_DIAGNOSTIC_EXIT=str(diagnostic_exit))
-                    completed = subprocess.run(["bash", "-eu", "-c", 'haco="$HACO_TEST_CLI"\n' + definition + "run_host_setup"],
+                    completed = subprocess.run(["bash", "-eu", "-c", 'haco="$HACO_TEST_CLI"\nroot="$HACO_TEST_ROOT"\n' + definition + "run_host_setup"],
                                                cwd=repository, env=environment, capture_output=True, text=True, timeout=5)
                     self.assertEqual(completed.returncode, setup_exit)
                     self.assertEqual(calls.read_text().splitlines(), ["setup"] + (["diagnostic"] if setup_exit else []))
@@ -348,16 +431,15 @@ class PackerDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(packer_result(self.initial()), {"state": "unavailable"})
 
     def test_invalid_initial_record_never_enters_host_and_stdin_entry_needs_no_checkout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "result.json"
+        with initial_receipt_fixture() as path:
             self.write(path, dict(self.initial(), diagnostic={"reason": "private"}))
             with patch("subprocess.run") as run:
-                self.assertEqual(initial_image_result(path, include_packer=True)["state"], "invalid")
+                self.assertEqual(initial_image_result("incus-fixture", include_packer=True)["state"], "invalid")
                 run.assert_not_called()
             path.unlink()
             source = Path(__file__).with_name("ci_diagnostics.py").read_bytes()
-            completed = subprocess.run([sys.executable, "-I", "-", "--initial-image-result", str(path), "--packer-result"],
-                                       input=source, cwd=tmp, capture_output=True, timeout=5)
+            completed = subprocess.run([sys.executable, "-I", "-", "--initial-image-result", "incus-fixture", "--packer-result"],
+                                       input=source, capture_output=True, timeout=5)
             self.assertEqual(completed.returncode, 0)
             self.assertEqual(completed.stdout, b"")
             self.assertEqual(json.loads(completed.stderr)["state"], "missing")

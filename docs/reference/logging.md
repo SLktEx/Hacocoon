@@ -126,6 +126,16 @@ and grants no retry or recovery authority. Existing CI failure diagnostics may
 project these validated fields before fixture cleanup; they preserve the original
 failure and never expose the full receipt or arbitrary child output.
 
+The initial-receipt observer accepts only the fixed `installed` or `incus-fixture`
+location, not a file path or an environment-variable override. Installed mode walks
+`/var/lib/hacocoon/initial-image/result.json`; fixture mode walks the fixed
+`haco-root/initial-image/result.json` beneath the existing private fixture working
+directory. Each directory is opened without following links, checked for the
+current owner and forbidden write permissions, and used as the descriptor for the
+next component. The fixture anchor and receipt directory must be private. The
+single-link private regular receipt is opened without following links or blocking
+on a FIFO, and at most 64 KiB is accepted. These reads never create or repair state.
+
 After setup failure, the existing CI observer can additionally inspect the one
 Packer receipt named by that private initialization record. It verifies the
 trusted Host role and recorded incarnation before and after reading, and accepts

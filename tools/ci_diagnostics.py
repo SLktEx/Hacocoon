@@ -228,7 +228,35 @@ def packer_result(value):
         return invalid
 
 
-def initial_image_result(path, *, include_packer=False):
+def initial_image_receipt_file(location):
+    """Open a fixed receipt through owned directory descriptors, never a CLI path."""
+    if location == "installed":
+        anchor, components, root_mask = "/", ("var", "lib", "hacocoon", "initial-image"), 0o022
+    elif location == "incus-fixture":
+        anchor, components, root_mask = ".", ("haco-root", "initial-image"), 0o077
+    else:
+        raise ValueError("unknown receipt location")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = os.open(anchor, flags)
+    try:
+        info = os.fstat(directory)
+        if info.st_uid != os.geteuid() or info.st_mode & root_mask:
+            raise ValueError("unsafe receipt anchor")
+        for name in components:
+            child = os.open(name, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+            info = os.fstat(directory)
+            forbidden = 0o077 if name == "initial-image" else 0o022
+            if info.st_uid != os.geteuid() or info.st_mode & forbidden:
+                raise ValueError("unsafe receipt directory")
+        return os.open("result.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                       dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
+def initial_image_result(location, *, include_packer=False):
     """Project fixed diagnostics only; this observation grants no recovery authority."""
     unavailable = {"operation": "initial_image_receipt", "state": "unavailable"}
     invalid = {"operation": "initial_image_receipt", "state": "invalid"}
@@ -244,7 +272,7 @@ def initial_image_result(path, *, include_packer=False):
     try:
         # Inspect only this fixture's exact private receipt. In particular, a
         # FIFO must not block failure cleanup and links must not read elsewhere.
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = initial_image_receipt_file(location)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
@@ -320,7 +348,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
-    destination.add_argument("--initial-image-result", type=Path)
+    destination.add_argument("--initial-image-result", choices=("installed", "incus-fixture"))
     parser.add_argument("--packer-result", action="store_true")
     args = parser.parse_args()
     if args.initial_image_result is not None:

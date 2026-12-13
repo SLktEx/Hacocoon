@@ -500,7 +500,7 @@ class InitialImageFailureObservationTest(unittest.TestCase):
                     kwargs["stdout"].write(("Other" if mode == "stopped" else "Hacocoon").encode("utf-16-le"))
                 else:
                     self.assertEqual(args, ["wsl.exe", "-d", "Hacocoon", "-u", "root", "--exec", "python3", "-I", "-",
-                                           "--initial-image-result", "/var/lib/hacocoon/initial-image/result.json", "--packer-result"])
+                                           "--initial-image-result", "installed", "--packer-result"])
                     self.assertEqual(kwargs["timeout"], 60)
                     self.assertEqual(kwargs["input"], (Path(__file__).parent / "ci_diagnostics.py").read_bytes())
                     if mode == "timeout":
