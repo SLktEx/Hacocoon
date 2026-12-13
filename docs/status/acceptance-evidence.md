@@ -6,6 +6,39 @@ Status: recorded acceptance evidence. Except for explicitly marked local candida
 
 Read each pass, failure and skip within its fixture and candidate. A narrower or later pass does not establish the cause of a different failure. Maintain evidence that changes support decisions and unresolved limits here, rather than appending daily run logs.
 
+<a id="current-practical-acceptance"></a>
+## Accepted initial development, parallel execution and self-build
+
+[#786](https://github.com/SLktEx/Hacocoon/pull/786) source
+`a127de9774f876068348c446e5beef24432d3556`, checked merge
+`e003d1fda0a33d3fff52d98db37aeff86591df5b` on
+`f9c8ce390dbe96747470c56baf5dc14b1aaa18cb`, passed all 43 checks and all five
+workflows on attempt 1. It was merged as
+`c4225460bc5e30285cbbe4d923c445264e18ac76`; source, checked merge and accepted
+main share tree `5b83bfea0f0dde748aa0c572e2b87fd1c8edb82b`.
+This preserves the earlier candidate failures below.
+
+| Real acceptance | Confirmed scope and remaining limit |
+| --- | --- |
+| [Windows access](https://github.com/SLktEx/Hacocoon/actions/runs/49069637533/job/150941022632) | Ordinary installation prepared the default Image; implicit-default creation and native SSH file write/read passed with default-deny Policy, no initial rules or saved approvals, unchanged Policy and owned cleanup. SSH used guest root. Actual VS Code 1.136.1 editing and terminal use passed in a separate custom-Base Environment, not as a same-owner human/AI handover. |
+| [Parallel CLI execution](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941623) | The 1/2/4/10/20 stages reached 20 owned Environments plus one baseline Environment, 20 held offline commands and **zero AI inferences**. Independent Workspaces, isolation, retained data, stop/start and owned cleanup passed. Git branches were not measured. These light commands do not establish 20 simultaneous Codex developers or 100-Environment capacity. |
+| [Docker and Hacocoon self-build](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941623) | Offline workloads inside managed guest Docker 29.10.2 ran as UID/GID 1000. Read-only tracked source and SDK produced `haco` and passed the 24 core test events. Artifact hashes and ownership survived Environment stop/start and explicit Docker restart; Docker did not autostart. This establishes retention of build/test artifacts, with no rebuild or retest after restart; source editing and Codex inference were not exercised. |
+| [10 GiB managed Workspace](https://github.com/SLktEx/Hacocoon/actions/runs/49069637545/job/150939941612) | A real 10 GiB payload retained its hash across snapshot/restore/copy; shared CoW extents, an independent delta and owned cleanup passed. Referenced file blocks, FIEMAP shared extents and whole-pool backing allocation are separate measurements. This does not quantify compression or deduplication savings, unique per-Environment physical usage, Windows capacity return or 100 GiB acceptance. |
+
+Separate sustained-exec evidence belongs to source
+`42cb5c70db215c257f72342864d91880c61f6481`, checked merge
+`c33df793d8b731190362cc585294a1f579d6e5be`:
+[30 minutes](https://github.com/SLktEx/Hacocoon/actions/runs/49056891518/job/150899035555)
+and [60 minutes](https://github.com/SLktEx/Hacocoon/actions/runs/49056891518/job/150899035462)
+passed with monotonic `haco exec` call durations of **1800.142** and **3600.139 seconds**,
+exit 7, cancellation/state checks and owned cleanup. The caller remained attached;
+these offline tests do not establish caller-independent job lifetime or real AI development.
+
+The subsequent pinned-plugin seed and detached-Docker candidate has not yet passed
+native acceptance. The user's PC, actual Codex inference, same non-root
+Workspace/branch/dirty-state handover, and a formal v0.69.0 release remain
+unverified or incomplete. Hosted CI acceptance does not complete those outcomes.
+
 <a id="initial-image-setup-failure"></a>
 ## Initial Image setup integration failure
 
@@ -37,8 +70,8 @@ suggestions. Recipe acceptance and component success therefore do not establish
 normal setup integration. These failed workflows were not blindly rerun, and
 this candidate was not merged. A subsequent diagnostic candidate retains only
 validated phases, reasons, exit codes, byte counts and truncation flags; private
-subprocess text remains excluded. Fresh default-deny SSH remains unproven until
-the ordinary packaged path actually passes.
+subprocess text remains excluded. Fresh default-deny SSH was unproven on this
+source. The later accepted source is recorded [separately above](#current-practical-acceptance).
 
 <a id="integrated-practical-acceptance"></a>
 ## Integrated Docker, sustained execution and Windows acceptance

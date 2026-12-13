@@ -18,7 +18,7 @@ doctorは非対応版を報告し、6.0互換はベストエフォートで保�
 
 | 機能 | 状態 | 使える範囲・制約・残課題 |
 |---|---|---|
-| [通常の開発環境](design/default-development-session.ja.md) | 実装済み | 既定Imageを使う共通作成、最後に開いた環境の再開、変更できない構成。新規setupは通常Packer/importで管理OpenSSH Imageを準備し、既存選択とdefault-deny Policyを保持。初期化結果が不明なら自動再実行せず記録を保持。登録0件も対応。新規default-denyでのWindows SSH受入は未実施。広範な導入済み・desktop検証は別。 |
+| [通常の開発環境](design/default-development-session.ja.md) | 実装済み | 既定Imageを使う共通作成、最後に開いた環境の再開、変更できない構成。新規setupは通常Packer/importで管理OpenSSH Imageを準備し、既存選択とdefault-deny Policyを保持。初期化結果が不明なら自動再実行せず記録を保持。登録0件も対応。[新規default-denyでのWindows SSHがhosted CIで成功](status/acceptance-evidence.ja.md#current-practical-acceptance)。接続はguest rootで、本人PCと非rootの人間・AI引継ぎは未検証。 |
 | [Experimental VS Code](reference/experimental-vscode.ja.md) | 実装済み | 共通YAMLサブツリーをエディタ・ファイル・JSONから編集。EnvのRemote settingsと、依存先を含む日数・pre-release・固定版によるExtension選択。安定版・既定serverパス・Linux x64/arm64が対象。実Marketplace・エディタ・Windows/WSLでの受け入れ確認は未実施。 |
 | [Host の標準ツール](design/trusted-host.ja.md#host-の標準ツール) | 実装済み | 通常のローカル setup がユーザースクリプトの前に Git/gh と固定版 containerd/nerdctl/BuildKit を導入。管理対象 OCI データと Host 内のソケットを利用し、再 setup はデータを保持。公開版 Windows インストーラー、arm64 実機、独自の既存導入環境の確認は別途必要。 |
 | [日常操作・setup診断](reference/daily-workflow.ja.md) | 実装済み | 制限付きの進捗・相関IDをstderrへ出力し、最終応答を検証。切断後も処理終了まで排他を保持し、非対話の確認は入力待ちしない。専用Linuxでの検証とWindows既定エントリー・IDEの確認は別。 |
@@ -33,7 +33,7 @@ doctorは非対応版を報告し、6.0互換はベストエフォートで保�
 | [ポリシー・設定](reference/configuration.ja.md) | 実装済み | revision付きの参照・編集、要求単位の承認と範囲の保存。deny、require-approval、allowの順で優先。プロバイダー・デスクトップの広い検証は別途必要。通知失敗で権限は付与されない。 |
 | [ネットワーク・DNS](design/egress-authorization.ja.md) | 実装済み | コントローラー所有のStandardプロキシ、Incus下位層の直接通信防止、信頼済み送信元に結び付けたDNS。名前解決と接続の許可は別。Envのhost/backend/disabled選択をsnapshot/copy/importで保持し、手元のTCP待受からcontroller経由で転送。カーネルの送信元保護を観測する処理は実装済みだが、Windowsパッケージ全工程と偽装パケットの検証は別途必要。VPN/NRPT・再起動の組合せ・広いIncus構成の確認は未完了。 |
 | [セットアップ手順・プレビュー](design/project-setup.ja.md) | 部分実装 | Host実体ごとの自動設定、明示的なscriptのみの再適用と非公開出力・終了値の記録、EnvのWorkspaceセットアップ、承認付きの限定HTTPプレビュー、対象を絞ったdoctorを実装。再作成・キャンセル、既定ブラウザー、広いアプリの検証は残る。 |
-| [永続OCI](design/persistent-oci-store.md) | 部分実装 | Workspace単位のStore自動初期化・再利用、排他的接続、停止中の独立コピー。`--no-oci`で省略可能。Host領域のコピー境界と完了証明による復旧を実装。管理対象Baseのレシピは専用containerd付きのDockerを導入し、guest内で明示的に起動する。[導入済みUbuntu CLIでのコピー・削除・再作成・省略が成功](status/acceptance-evidence.ja.md#installed-oci-cli)。guestのオフライン実行、広い実行基盤・バージョンとDocker互換は残る。 |
+| [永続OCI](design/persistent-oci-store.md) | 部分実装 | Workspace単位のStore自動初期化・再利用、排他的接続、停止中の独立コピー。`--no-oci`で省略可能。Host領域のコピー境界と完了証明による復旧を実装。管理対象Baseのレシピは専用containerd付きのDockerを導入し、guest内で明示的に起動する。[導入済みUbuntu CLIでのコピー・削除・再作成・省略が成功](status/acceptance-evidence.ja.md#installed-oci-cli)。[Docker 29.10.2でUID 1000のオフライン実行と明示停止・再開が成功](status/acceptance-evidence.ja.md#current-practical-acceptance)。snapshot・copy後のruntime互換と広いバージョンの受入は未検証。 |
 | [Baseの作成](design/base-images-and-custom-environments.md) | 実装済み | 定義からのビルド、論理ID・revisionの参照、確認付きイメージ削除。非圧縮のコンテナarchive取り込みも共通の公開・後始末を利用。Baseは初期rootfsの選択と由来を表し、スナップショットが保持する実体の依存先ではない。 |
 | [PackerによるBase作成](design/packer-base-builds.ja.md) | 実装済み | trusted haco-hostのPacker 1.16.0とIncus plugin 1.0.5がnested Incusで構築し、native exportと既存Base importへ接続。結果不明はreceiptを保持。実WSL/IncusとfreshなUbuntu hosted CIでbuild、import、immutable再build、Env実行、失敗E2Eが成功。TB規模は未検証。サイズ・時間の既定固定上限なし、任意サイズ上限を維持。受入対象はamd64。 |
 | [キャッシュ世代管理](design/cache-generations.ja.md) | 部分実装 | Host設定による作成時の登録、停止中の領域単位収集、独立CoW再利用、履歴・完了証明による復旧・共通元削除・確認付きEnv内掃除を実装。snapshot/copy/transferで未収集データも保持。登録は仕様としてEnv作成時のみ。PR #737で失敗・中断した収集コピーの終了確認・コピー先削除・recover再試行を実装。元データを保持し、操作記録不明なら所有を維持。巨大性能は後続。 |
@@ -61,6 +61,12 @@ Physical Host のループバック拒否、DNS の固定、Environment 内の l
 別途受け入れ確認が必要です。[外向き通信の認可](design/egress-authorization.ja.md)を参照してください。
 
 ## 確認の境界
+
+受入済みmain `c4225460`には、新規default-denyでのWindows SSH、別Environmentでの
+VS Code、20環境のオフラインコマンド、10 GiB Workspace、非root Dockerでの自己ビルド成果物保持の
+[source付きhosted検証証拠](status/acceptance-evidence.ja.md#current-practical-acceptance)があります。
+AI推論は0件です。後続plugin seed・detach候補、本人PCでの受入、同一所有者による
+人間・AI引継ぎ、v0.69.0正式公開は未完了です。
 
 実装済み: Windowsの通知用起動は、作成時から子孫プロセスを所有する。
 接続準備に失敗した場合は、終了を確認してから起動排他を解放する。
