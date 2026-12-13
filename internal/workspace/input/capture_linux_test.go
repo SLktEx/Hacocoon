@@ -16,7 +16,9 @@ import (
 
 func gitFixture(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"}, args...)...)
+	// Capture requires quiescent source metadata; finish automatic maintenance
+	// before returning ownership to the test and its TempDir cleanup.
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"}, args...)...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -182,6 +184,31 @@ func TestCaptureRefusesExternalGitObjectsAndSpecialFiles(t *testing.T) {
 	}
 }
 
+func TestCaptureAfterFixtureAutomaticMaintenanceCompletes(t *testing.T) {
+	src := checkoutFixture(t)
+	packPattern := filepath.Join(src, ".git", "objects", "pack", "*.pack")
+	if packs, err := filepath.Glob(packPattern); err != nil || len(packs) != 0 {
+		t.Fatalf("fixture must start with loose objects: packs=%d error=%v", len(packs), err)
+	}
+	// A writing command triggers automatic maintenance using the fixture's
+	// detach settings. Its completed pack must be usable when Git returns.
+	gitFixture(t, src, "-c", "maintenance.gc.enabled=false", "-c", "maintenance.loose-objects.enabled=true", "-c", "maintenance.loose-objects.auto=-1", "commit", "--allow-empty", "-m", "automatic maintenance fixture")
+	packs, err := filepath.Glob(packPattern)
+	if err != nil || len(packs) != 1 {
+		t.Fatalf("automatic maintenance did not finish before capture: packs=%d error=%v", len(packs), err)
+	}
+	gitFixture(t, src, "verify-pack", strings.TrimSuffix(packs[0], ".pack")+".idx")
+	archive, err := Capture(context.Background(), src, "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = archive.Close() }()
+	dest := extractFixture(t, archive)
+	if got := gitFixture(t, dest, "show", "HEAD:tracked"); got != "original" {
+		t.Fatal("capture after automatic maintenance lost committed contents")
+	}
+}
+
 func TestCaptureRefusesIncompleteGitStateWithoutReturningAnArchive(t *testing.T) {
 	for _, tc := range []struct{ name, path, contents string }{
 		{"unavailable-object-format", ".git/config", "[extensions]\nobjectFormat = sha256\n"},
@@ -209,7 +236,7 @@ func TestCaptureRefusesIncompleteGitStateWithoutReturningAnArchive(t *testing.T)
 				t.Fatal("returned a partial archive")
 			}
 			if !errors.Is(err, ErrInvalid) {
-				t.Fatalf("incomplete repository accepted: %v", err)
+				t.Fatalf("capture returned no archive but wrong error: got %v, want ErrInvalid", err)
 			}
 			if data, err := os.ReadFile(path); err != nil || string(data) != tc.contents {
 				t.Fatalf("source changed: %v", err)
