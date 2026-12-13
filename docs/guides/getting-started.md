@@ -87,13 +87,13 @@ request. Waiting work continues after an authorized answer. If Policy denies the
 operation, no approval prompt appears: use `haco config --edit` to review the
 required scope, then retry `haco open`. Existing work is retained.
 
-An older raw-image default or a custom Image without SSH may still need to download
-`openssh-server`. Permit only
-its actual package hostnames/protocols/ports for the Environment shown by
-`haco env list`, following the [egress Policy example](../design/egress-authorization.md#policy-example).
-Do not add an unrestricted wildcard. A Base with sshd already installed needs no
-such download. A failed connection alone does not establish the cause; use
-`haco doctor` and the displayed stage.
+An older raw-image default or a custom Image without `sshd` or `ssh-keygen` is
+reported as missing an SSH capability. Prepare OpenSSH in the
+[Base build recipe](../design/packer-base-builds.md), or select an SSH-ready Image
+for new work. Existing Environments retain their Base and work. SSH setup does
+not install packages or require package-mirror permission. An inspection failure
+is reported separately from a confirmed missing tool; use `haco doctor` and the
+displayed stage for other connection failures.
 
 For fetch/pull and reviewed push, follow [scoped Git permissions](git-workflow.md#configure-git-policy).
 Name resolution and connections remain separately controlled. Editing or building

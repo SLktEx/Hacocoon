@@ -18,11 +18,6 @@ import (
 
 const managedSSHProvisionScript = `
 set -eu
-export DEBIAN_FRONTEND=noninteractive
-if ! command -v sshd >/dev/null 2>&1; then
-  apt-get update
-  apt-get install -y --no-install-recommends openssh-server
-fi
 ssh-keygen -A
 systemctl enable --now ssh
 # Incus exec inherits environment.*; sshd creates a separate session environment.
@@ -74,6 +69,9 @@ trap - EXIT
 
 func (r *Runtime) PrepareSSHAccess(ctx context.Context, ref string, req core.SSHAccessRequest) (core.ClientConnection, error) {
 	if err := validateManagedInstanceRef(ref); err != nil {
+		return core.ClientConnection{}, err
+	}
+	if err := r.requireManagedSSHCapability(ctx, ref); err != nil {
 		return core.ClientConnection{}, err
 	}
 

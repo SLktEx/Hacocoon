@@ -37,6 +37,9 @@ func TestForwardLocalPortIsLoopbackOnly(t *testing.T) {
 
 func TestPrepareSSHAccessRecordsGrantBeforeProvisioning(t *testing.T) {
 	runner := &fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
+		if args[len(args)-1] == managedSSHCapabilityScript {
+			return host.Result{Stdout: "ready\n"}, nil
+		}
 		if args[len(args)-1] == "/etc/ssh/ssh_host_ed25519_key.pub" {
 			return host.Result{Stdout: testHostPublicKey}, nil
 		}
@@ -50,13 +53,13 @@ func TestPrepareSSHAccessRecordsGrantBeforeProvisioning(t *testing.T) {
 	if connection.Port != 0 || connection.Host != "" || connection.User != "root" {
 		t.Fatalf("connection=%#v", connection)
 	}
-	if len(runner.calls) != 4 {
+	if len(runner.calls) != 5 {
 		t.Fatalf("calls=%#v", runner.calls)
 	}
-	if runner.calls[0].args[1] != "set" {
+	if runner.calls[1].args[1] != "set" {
 		t.Fatal("grant was not recorded")
 	}
-	provision := runner.calls[1]
+	provision := runner.calls[2]
 	if provision.args[len(provision.args)-3] != key || provision.args[len(provision.args)-2] != "haco:"+connection.ID || provision.args[len(provision.args)-1] != managedSSHProxySettings() {
 		t.Fatalf("managed SSH argv = %#v", provision.args)
 	}

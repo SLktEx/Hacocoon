@@ -138,6 +138,7 @@ func TestRealIncusWorkspaceLifecycleE2E(t *testing.T) {
 	if string(hostVisible) != "from-environment\n" {
 		t.Fatalf("host-visible file = %q", hostVisible)
 	}
+	verifyRawBaseSSHCapabilityRefusal(t, ctx, runtimeAdapter, service, store, environment)
 
 	exitResult, err := service.Exec(ctx, "demo", core.ExecutionRequest{Argv: []string{"sh", "-c", "printf 'stdout-ok'; printf 'stderr-ok' >&2; exit 17"}})
 	if err == nil || exitResult.ExitCode != 17 || exitResult.Stdout != "stdout-ok" || exitResult.Stderr != "stderr-ok" {

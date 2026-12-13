@@ -14,6 +14,9 @@ func TestInvalidHostKeyNeverLeavesPublishedSSHConnection(t *testing.T) {
 		for _, cleanupFails := range []bool{false, true} {
 			removed := false
 			runner := &fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
+				if args[len(args)-1] == managedSSHCapabilityScript {
+					return host.Result{Stdout: "ready\n"}, nil
+				}
 				if args[len(args)-1] == "/etc/ssh/ssh_host_ed25519_key.pub" {
 					return host.Result{Stdout: raw}, nil
 				}
@@ -41,6 +44,9 @@ func TestInvalidHostKeyNeverLeavesPublishedSSHConnection(t *testing.T) {
 
 func TestTruncatedHostKeyResponseCannotPublishConnection(t *testing.T) {
 	runner := &fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
+		if args[len(args)-1] == managedSSHCapabilityScript {
+			return host.Result{Stdout: "ready\n"}, nil
+		}
 		if args[len(args)-1] == "/etc/ssh/ssh_host_ed25519_key.pub" {
 			return host.Result{Stdout: testHostPublicKey, StdoutTruncated: true}, nil
 		}

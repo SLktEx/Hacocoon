@@ -80,11 +80,12 @@ openは通信やGitの権限を与えません。承認待ちは別の**信頼�
 Policyで拒否している場合は承認promptを作らないため、`haco config --edit`で
 必要な範囲を確認し、`haco open`を再実行します。作業データは保持します。
 
-古いraw Imageの既定設定や、SSHを含まない独自Imageでは、`openssh-server`の取得が必要な場合があります。
-`haco env list`に表示された環境について、実際のパッケージ取得先hostname・protocol・port
-だけを[egressのPolicy例](../design/egress-authorization.md#policy-example)に従って許可します。
-無制限のワイルドカードを追加しないでください。sshdを含むBaseならこの取得は不要です。
-接続失敗だけで原因を決めず、`haco doctor`と表示された処理段階を確認してください。
+古いraw Imageの既定設定や独自Imageに`sshd`または`ssh-keygen`がない場合は、
+SSH機能の不足を表示します。[Baseのbuildレシピ](../design/packer-base-builds.ja.md)でOpenSSHを
+準備するか、SSHを備えたImageを新しい作業に選択してください。既存EnvironmentのBaseと作業は保持します。
+SSH設定時にはパッケージを導入せず、パッケージ取得先の通信許可も要求しません。
+確認処理の失敗と、実際のツール不足は区別します。それ以外の接続失敗は
+`haco doctor`と表示された処理段階を確認してください。
 
 fetch/pullや承認付きpushは[Git権限](git-workflow.ja.md#gitの権限設定)に従います。
 名前解決と接続は別々に制御します。ローカルで編集・buildできてもremoteへの書込み権限は得ません。

@@ -14,6 +14,9 @@ const testHostPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKC
 
 func TestSSHGrantIsDurableBeforeGuestMutationAndHasNoPort(t *testing.T) {
 	r := &fakeRunner{run: func(_ context.Context, _ int, _ string, args []string) (host.Result, error) {
+		if args[len(args)-1] == managedSSHCapabilityScript {
+			return host.Result{Stdout: "ready\n"}, nil
+		}
 		if args[len(args)-1] == "/etc/ssh/ssh_host_ed25519_key.pub" {
 			return host.Result{Stdout: testHostPublicKey}, nil
 		}
@@ -23,10 +26,10 @@ func TestSSHGrantIsDurableBeforeGuestMutationAndHasNoPort(t *testing.T) {
 	if err != nil || !validSSHGrantID(c.ID) || c.Host != "" || c.Port != 0 || c.TargetPort != 22 || c.HostPublicKey != testHostPublicKey {
 		t.Fatalf("%+v %v", c, err)
 	}
-	if len(r.calls) != 4 || r.calls[0].args[1] != "set" || !strings.HasSuffix(r.calls[0].args[3], "=pending") {
+	if len(r.calls) != 5 || r.calls[1].args[1] != "set" || !strings.HasSuffix(r.calls[1].args[3], "=pending") {
 		t.Fatalf("missing write-ahead grant: %+v", r.calls)
 	}
-	if r.calls[1].args[len(r.calls[1].args)-2] != "haco:"+c.ID {
+	if r.calls[2].args[len(r.calls[2].args)-2] != "haco:"+c.ID {
 		t.Fatal("key not grant scoped")
 	}
 	for _, call := range r.calls {
@@ -40,9 +43,14 @@ func TestSSHGrantIsDurableBeforeGuestMutationAndHasNoPort(t *testing.T) {
 
 func TestSSHGrantReservationFailureDoesNotInstallKey(t *testing.T) {
 	failure := errors.New("persist failed")
-	r := &fakeRunner{run: func(context.Context, int, string, []string) (host.Result, error) { return host.Result{}, failure }}
+	r := &fakeRunner{run: func(_ context.Context, n int, _ string, _ []string) (host.Result, error) {
+		if n == 0 {
+			return host.Result{Stdout: "ready\n"}, nil
+		}
+		return host.Result{}, failure
+	}}
 	_, err := New(r).PrepareSSHAccess(context.Background(), "haco-demo", core.SSHAccessRequest{PublicKey: testHostPublicKey})
-	if !errors.Is(err, failure) || len(r.calls) != 1 {
+	if !errors.Is(err, failure) || len(r.calls) != 2 {
 		t.Fatalf("%v %+v", err, r.calls)
 	}
 }
@@ -50,16 +58,19 @@ func TestSSHGrantReservationFailureDoesNotInstallKey(t *testing.T) {
 func TestSSHProvisionFailureRevokesKeyBeforeRemovingGrant(t *testing.T) {
 	failure := errors.New("provision failed")
 	r := &fakeRunner{run: func(_ context.Context, n int, _ string, _ []string) (host.Result, error) {
-		if n == 1 {
+		if n == 0 {
+			return host.Result{Stdout: "ready\n"}, nil
+		}
+		if n == 2 {
 			return host.Result{}, failure
 		}
 		return host.Result{}, nil
 	}}
 	_, err := New(r).PrepareSSHAccess(context.Background(), "haco-demo", core.SSHAccessRequest{PublicKey: testHostPublicKey})
-	if !errors.Is(err, failure) || len(r.calls) != 5 {
+	if !errors.Is(err, failure) || len(r.calls) != 6 {
 		t.Fatalf("%v %+v", err, r.calls)
 	}
-	if r.calls[2].args[1] != "set" || r.calls[3].args[0] != "exec" || r.calls[4].args[1] != "unset" {
+	if r.calls[3].args[1] != "set" || r.calls[4].args[0] != "exec" || r.calls[5].args[1] != "unset" {
 		t.Fatal("unsafe revoke ordering")
 	}
 }
