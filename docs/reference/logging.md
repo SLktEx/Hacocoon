@@ -146,6 +146,17 @@ digests, raw errors and output bodies are omitted. The import request marker is
 durable intent, not proof that the controller received it. Missing or malformed
 observations never authorize replay or establish success.
 
+Only a `failed` Packer receipt at stage `init` adds the fixed `init_error`:
+`plugin-rate-limit`, `plugin-version-unavailable` or `unclassified`. The reader
+matches the same specific [Packer 1.16.0 messages](https://github.com/hashicorp/packer/blob/v1.16.0/packer/plugin-getter/plugins.go)
+as the existing native fixture, from a complete, validated execution record with
+at most 16 KiB per stream. Missing, malformed, truncated, oversized, conflicting
+or unknown output stays unclassified; a generic HTTP 403 does not establish rate
+limiting. Both receiving boundaries validate this enum and its failed/init scope.
+No output text leaves the reader, and observation writes no state. This improves the next observation without
+establishing the cause of historical failures or authorizing retry, plugin
+installation, build replay, cleanup or a changed deadline.
+
 Incus observations wait at most ten seconds per fixed command. The Windows fresh
 installer failure path first observes the running distribution list, then runs
 the same reader only for its newly owned, already-running distribution, with a

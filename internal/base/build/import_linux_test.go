@@ -49,6 +49,31 @@ func (r observedEOF) Read(p []byte) (int, error) {
 	return n, err
 }
 
+type countedImportReader struct {
+	io.Reader
+	reads int
+}
+
+func (r *countedImportReader) Read(p []byte) (int, error) {
+	r.reads++
+	return r.Reader.Read(p)
+}
+
+func TestBaseImportRejectsProviderNameBeforeReadingArchive(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	complete := false
+	f := &importEnv{fakeEnv: &fakeEnv{t: t, fail: "name"}, exhausted: &complete}
+	name := core.BaseName(strings.Repeat("a", 51))
+	source := &countedImportReader{Reader: observedEOF{strings.NewReader("archive bytes"), &complete}}
+	result, err := (&Service{Environments: f}).Import(context.Background(), ImportRequest{Name: name}, source, root)
+	if !errors.Is(err, core.ErrInvalidArgument) || result.Builder != "" || source.reads != 0 || len(f.calls) != 0 || !reflect.DeepEqual(f.nameChecks, []string{"import:" + string(name)}) {
+		t.Fatal("provider refusal did not precede archive capture", result, err, source.reads, f.calls, f.nameChecks)
+	}
+}
+
 func TestBaseArchiveImportSharesBuilderCleanupAndPublication(t *testing.T) {
 	for _, failure := range []string{"", "create", "clean", "stop", "publish", "delete"} {
 		t.Run(failure, func(t *testing.T) {

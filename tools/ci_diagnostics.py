@@ -23,6 +23,7 @@ INITIAL_IMAGE_REASONS = {
 INITIAL_IMAGE_STAGES = {"", "prepare", "fmt", "init", "validate", "project", "build", "export", "import", "cleanup"}
 INITIAL_IMAGE_BUILD_STATES = {"", "ready", "failed", "recovery-required", "cleanup-required", "publication-unconfirmed"}
 PACKER_STATES = {"preparing", "failed", "recovery-required", "artifact-ready", "import-pending", "imported"}
+PACKER_INIT_ERRORS = {"plugin-rate-limit", "plugin-version-unavailable", "unclassified"}
 IMPORT_STEPS = {"request", "cleanup"}
 IMPORT_ERRORS = {"canceled", "timeout", "invalid_argument", "not_found", "already_exists", "unsupported",
                  "unavailable", "denied", "busy", "incompatible_state", "recovery_required", "internal",
@@ -40,6 +41,29 @@ def unique(pairs):
             raise ValueError()
         result[key] = value
     return result
+
+def init_error(execution):
+    # Match only the same specific messages as the native Packer fixture.
+    # https://github.com/hashicorp/packer/blob/v1.16.0/packer/plugin-getter/plugins.go
+    fields = {"exit_code", "stdout", "stderr", "stdout_truncated", "stderr_truncated"}
+    if (not isinstance(execution, dict) or set(execution) != fields
+            or type(execution["exit_code"]) is not int or not 1 <= execution["exit_code"] <= 255
+            or any(type(execution[key]) is not bool or execution[key]
+                   for key in ("stdout_truncated", "stderr_truncated"))):
+        return "unclassified"
+    streams = (execution["stdout"], execution["stderr"])
+    try:
+        if any(not isinstance(text, str) or len(text.encode("utf-8")) > 16384 for text in streams):
+            return "unclassified"
+    except UnicodeError:
+        return "unclassified"
+    text = "\n".join(streams).lower()
+    categories = {category for needle, category in (
+        ("plugin host rate limited the plugin getter", "plugin-rate-limit"),
+        ("no matching version found in releases", "plugin-version-unavailable"),
+        ("no release version found for constraints", "plugin-version-unavailable"),
+    ) if needle in text}
+    return categories.pop() if len(categories) == 1 else "unclassified"
 
 def observe(root, identity, base):
     invalid = {"state": "invalid"}
@@ -76,6 +100,8 @@ def observe(root, identity, base):
                 or value.get("stage", "") not in {"", "prepare", "fmt", "init", "validate", "project", "build", "export", "import", "cleanup"}):
             return invalid
         result = {"state": "observed", "receipt_state": value["state"], "build_stage": value.get("stage", "")}
+        if value["state"] == "failed" and value.get("stage") == "init":
+            result["init_error"] = init_error(value.get("execution"))
         if "import_step" in value:
             if value["import_step"] not in {"request", "cleanup"}:
                 return invalid
@@ -118,13 +144,16 @@ def packer_projection(result):
         if result.get("state") in {"missing", "unavailable", "invalid", "not_recorded", "ownership_unconfirmed"} and set(result) == {"state"}:
             return result
         required = {"state", "receipt_state", "build_stage"}
-        optional = {"import_step", "import_error", "import_result_state", "revision_present", "builder_present"}
+        optional = {"import_step", "import_error", "import_result_state", "revision_present", "builder_present", "init_error"}
         if (result.get("state") != "observed" or not required <= set(result) or not set(result) <= required | optional
                 or result["receipt_state"] not in PACKER_STATES or result["build_stage"] not in INITIAL_IMAGE_STAGES
                 or result.get("import_step", "request") not in IMPORT_STEPS
                 or result.get("import_error", "unconfirmed") not in IMPORT_ERRORS
                 or result.get("import_result_state", "") not in INITIAL_IMAGE_BUILD_STATES - {"recovery-required"}
                 or any(key in result and type(result[key]) is not bool for key in ("revision_present", "builder_present"))):
+            return invalid
+        if "init_error" in result and (result["receipt_state"] != "failed" or result["build_stage"] != "init"
+                                       or result["init_error"] not in PACKER_INIT_ERRORS):
             return invalid
         return result
     except TypeError:

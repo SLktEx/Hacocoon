@@ -9,7 +9,7 @@ import sys
 import unittest
 from unittest.mock import patch
 from ci_diagnostics import (PACKER_RECEIPT_READER, initial_image_result, inventory,
-                            packer_result, parse_initial_image_projection, probe)
+                            packer_projection, packer_result, parse_initial_image_projection, probe)
 from ci_report import write_report
 
 
@@ -328,6 +328,96 @@ class PackerDiagnosticsTests(unittest.TestCase):
             self.write(path, value)
             self.assertEqual(self.reader(tmp, self.identity, self.base),
                              {"state": "observed", "receipt_state": "artifact-ready", "build_stage": "import"})
+
+    def test_failed_init_reader_classifies_only_specific_complete_messages(self):
+        cases = (
+            ("Plugin host rate limited the plugin getter", "plugin-rate-limit"),
+            ("no matching version found in releases", "plugin-version-unavailable"),
+            ("no release version found for constraints", "plugin-version-unavailable"),
+            ("no matching version found in releases; no release version found for constraints", "plugin-version-unavailable"),
+            ("Plugin host rate limited the plugin getter; no matching version found in releases", "unclassified"),
+            ("HTTP 403 Forbidden", "unclassified"),
+            ("private unknown error", "unclassified"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / self.identity
+            directory.mkdir(mode=0o700)
+            path = directory / "receipt.json"
+            for message, expected in cases:
+                with self.subTest(message=message):
+                    value = {"id": self.identity, "base_name": self.base, "state": "failed", "stage": "init",
+                             "execution": {"exit_code": 1, "stdout": "private-output", "stderr": message + " secret-token\x1b[2J https://private.invalid/key",
+                                           "stdout_truncated": False, "stderr_truncated": False}}
+                    self.write(path, value)
+                    before = path.read_bytes()
+                    result = self.reader(tmp, self.identity, self.base)
+                    self.assertEqual(result, {"state": "observed", "receipt_state": "failed", "build_stage": "init", "init_error": expected})
+                    self.assertEqual(path.read_bytes(), before)
+                    self.assertNotIn("private", json.dumps(result))
+                    self.assertNotIn(self.identity, json.dumps(result))
+
+    def test_failed_init_missing_malformed_truncated_and_oversized_output_stays_unclassified(self):
+        execution = {"exit_code": 1, "stdout": "", "stderr": "Plugin host rate limited the plugin getter",
+                     "stdout_truncated": False, "stderr_truncated": False}
+        malformed = [None, [], "private", {}, dict(execution, private="secret")]
+        malformed.extend({key: value for key, value in execution.items() if key != missing} for missing in execution)
+        malformed.extend(dict(execution, **{key: bad}) for key, bad in (
+            ("exit_code", -1), ("exit_code", 0), ("exit_code", 256), ("exit_code", True),
+            ("stdout", []), ("stderr", None), ("stdout", "\ud800"),
+            ("stdout", "x" * 16385), ("stderr", "あ" * 5462),
+            ("stdout_truncated", True), ("stderr_truncated", True),
+            ("stdout_truncated", 0), ("stderr_truncated", None),
+        ))
+        malformed.append(dict(execution, stdout="Plugin host rate limited", stderr=" the plugin getter"))
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / self.identity
+            directory.mkdir(mode=0o700)
+            path = directory / "receipt.json"
+            for index, candidate in enumerate(malformed):
+                with self.subTest(index=index):
+                    value = {"id": self.identity, "base_name": self.base, "state": "failed", "stage": "init"}
+                    if candidate is not None:
+                        value["execution"] = candidate
+                    self.write(path, value)
+                    self.assertEqual(self.reader(tmp, self.identity, self.base),
+                                     {"state": "observed", "receipt_state": "failed", "build_stage": "init", "init_error": "unclassified"})
+            value["execution"] = dict(execution, stdout="x" * 16384)
+            self.write(path, value)
+            self.assertEqual(self.reader(tmp, self.identity, self.base)["init_error"], "plugin-rate-limit")
+
+    def test_init_classification_is_not_emitted_for_other_states_or_stages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / self.identity
+            directory.mkdir(mode=0o700)
+            path = directory / "receipt.json"
+            for state, stage in (("preparing", "init"), ("recovery-required", "init"),
+                                 ("failed", "fmt"), ("failed", "build"), ("imported", "import")):
+                with self.subTest(state=state, stage=stage):
+                    self.write(path, {"id": self.identity, "base_name": self.base, "state": state, "stage": stage,
+                                      "execution": {"stderr": "Plugin host rate limited the plugin getter"},
+                                      "init_error": "private-untrusted-field"})
+                    self.assertEqual(self.reader(tmp, self.identity, self.base),
+                                     {"state": "observed", "receipt_state": state, "build_stage": stage})
+
+    def test_init_error_is_revalidated_at_both_receiving_boundaries(self):
+        fixed = {"state": "observed", "receipt_state": "failed", "build_stage": "init"}
+        outer = {"operation": "initial_image_receipt", "state": "observed", "receipt_state": "failed",
+                 "build_stage": "init", "builder_present": True}
+        for category in ("plugin-rate-limit", "plugin-version-unavailable", "unclassified"):
+            projected = dict(fixed, init_error=category)
+            self.assertEqual(packer_projection(projected), projected)
+            document = dict(outer, packer=projected)
+            self.assertEqual(parse_initial_image_projection(json.dumps(document).encode()), document)
+        for key, bad in (("init_error", "private"), ("init_error", ["private"]), ("init_error", None),
+                         ("init_error", True), ("build_stage", "build"), ("receipt_state", "preparing"),
+                         ("execution", {"stderr": "secret"})):
+            with self.subTest(key=key):
+                projected = dict(fixed, init_error="plugin-rate-limit")
+                projected[key] = bad
+                self.assertEqual(packer_projection(projected), {"state": "invalid"})
+                result = parse_initial_image_projection(json.dumps(dict(outer, packer=projected)).encode())
+                self.assertEqual(result, dict(outer, packer={"state": "invalid"}))
+                self.assertNotIn("private", json.dumps(result))
 
     def test_guest_reader_rejects_foreign_identity_and_hostile_receipt_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

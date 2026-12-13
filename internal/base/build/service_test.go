@@ -17,6 +17,32 @@ type fakeEnv struct {
 	fail         string
 	cancel       context.CancelFunc
 	expectedName string
+	nameChecks   []string
+}
+
+func (f *fakeEnv) ValidateBaseBuildName(_ context.Context, name core.BaseName) error {
+	f.nameChecks = append(f.nameChecks, "build:"+string(name))
+	if f.fail == "name" {
+		return core.ErrInvalidArgument
+	}
+	return nil
+}
+
+func (f *fakeEnv) ValidateBaseImportName(_ context.Context, name core.BaseName) error {
+	f.nameChecks = append(f.nameChecks, "import:"+string(name))
+	if f.fail == "name" {
+		return core.ErrInvalidArgument
+	}
+	return nil
+}
+
+func TestBaseBuildRejectsProviderNameBeforeCreatingBuilder(t *testing.T) {
+	f := &fakeEnv{t: t, script: "true", fail: "name"}
+	name := core.BaseName(strings.Repeat("a", 51))
+	result, err := (&Service{Environments: f}).Build(context.Background(), Definition{Name: name, Run: f.script})
+	if !errors.Is(err, core.ErrInvalidArgument) || result.Builder != "" || len(f.calls) != 0 || !reflect.DeepEqual(f.nameChecks, []string{"build:" + string(name)}) {
+		t.Fatal("provider refusal did not precede builder creation", result, err, f.calls, f.nameChecks)
+	}
 }
 
 func (f *fakeEnv) Create(_ context.Context, s core.EnvironmentSpec) (core.Environment, error) {

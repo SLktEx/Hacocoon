@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SLktEx/Hacocoon/internal/adapters/incus"
 	basebuild "github.com/SLktEx/Hacocoon/internal/base/build"
 	"github.com/SLktEx/Hacocoon/internal/controller/transport"
 	"github.com/SLktEx/Hacocoon/internal/core"
@@ -31,6 +32,9 @@ func Build(ctx context.Context, template basebuild.PackerTemplate, request baseb
 	name := request.Name
 	if template.Validate() != nil || request.Validate() != nil || request.Artifact != nil || client == nil {
 		return result, core.ErrInvalidArgument
+	}
+	if err := incus.ValidateBasePublicationName(name); err != nil {
+		return result, err
 	}
 	var nonce [16]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
@@ -73,8 +77,17 @@ func finishBuild(ctx context.Context, directory, id string, request basebuild.Im
 	if runErr != nil {
 		if value, ok := record["execution"]; ok {
 			data, _ := json.Marshal(value)
-			var execution core.ExecutionResult
-			if json.Unmarshal(data, &execution) == nil {
+			// This private worker schema is independent of Core's public JSON.
+			var wire struct {
+				ExitCode        int    `json:"exit_code"`
+				Stdout          string `json:"stdout"`
+				Stderr          string `json:"stderr"`
+				StdoutTruncated bool   `json:"stdout_truncated"`
+				StderrTruncated bool   `json:"stderr_truncated"`
+			}
+			if json.Unmarshal(data, &wire) == nil {
+				execution := core.ExecutionResult{ExitCode: wire.ExitCode, Stdout: wire.Stdout, Stderr: wire.Stderr,
+					StdoutTruncated: wire.StdoutTruncated, StderrTruncated: wire.StderrTruncated}
 				if len(execution.Stdout) > 16384 {
 					execution.Stdout = execution.Stdout[:16384]
 					execution.StdoutTruncated = true

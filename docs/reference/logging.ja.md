@@ -125,6 +125,15 @@ import 段階、固定の import エラー分類、返却 revision と builder �
 永続化した実行意図であり、controller の受理を証明しません。欠落・不正な観測から再実行や
 成功を認めません。
 
+Packer の記録が `failed` かつ段階が `init` の場合だけ、固定の `init_error` を追加します。
+値は `plugin-rate-limit`、`plugin-version-unavailable`、`unclassified` に限定します。
+既存の実機試験と同じ [Packer 1.16.0 の具体的な文言](https://github.com/hashicorp/packer/blob/v1.16.0/packer/plugin-getter/plugins.go)を、
+各出力が最大 16 KiB の完全で検証済みの実行記録から照合します。欠落、不正、切断、上限超過、
+分類の競合、未知の出力は未分類とし、一般的な HTTP 403 だけでは rate limit と判断しません。
+二つの受信境界でも値と failed/init の範囲を検証します。reader は出力本文を返却せず、状態も書き込みません。
+これは次回の観測を改善する変更であり、過去の失敗原因の確定、再試行、プラグイン導入、
+ビルドの再実行、清掃、期限変更を認めるものではありません。
+
 固定の Incus 観測コマンドは一件につき最大十秒待ちます。Windows の新規導入失敗では、
 まず実行中の配布環境一覧を確認し、この試験で新規作成した実行中の環境に限って同じ reader を
 最大六十秒で実行します。ログイン、setup、再起動、修復は行いません。一覧は確認時点の状態であり、

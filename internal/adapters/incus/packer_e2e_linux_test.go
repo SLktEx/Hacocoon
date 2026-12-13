@@ -131,7 +131,9 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 		must(err)
 		command("file", "push", source, trustedHostName+"/root/packer-example/"+name, "--project", project, "--mode", "0644")
 	}
-	base := core.BaseName("packer-tools")
+	// Exercise the last accepted logical name (50 bytes) through the actual
+	// Packer/stream/import path, including the 14-byte native alias prefix.
+	base := core.BaseName("packer-tools-" + strings.Repeat("a", 37))
 	build := func() basebuild.Result {
 		t.Helper()
 		out, runErr := runner.Run(ctx, "incus", packerFixtureBuildArgs(project, base)...)

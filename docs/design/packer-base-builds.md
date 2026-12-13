@@ -20,6 +20,10 @@ haco exec dev my-tool
 ```
 
 The tool prints `hello-from-packer`. Options precede the directory.
+`--name` is a new Incus publication name: at most 50 lowercase ASCII letters,
+digits, dots or hyphens, starting and ending with a letter/digit. Validation
+precedes worker launch. Existing saved names remain inspectable and removable;
+see [publication names](base-images-and-custom-environments.md#publication-names).
 The [example](../../examples/packer/base.pkr.hcl) is standard HCL2 using the real
 [Incus plugin v1.0.5](https://github.com/bketelsen/packer-plugin-incus/tree/v1.0.5)
 and an external `setup.sh`. Its documented shell `remote_folder` is `/root` to

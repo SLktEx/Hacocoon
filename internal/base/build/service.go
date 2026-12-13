@@ -44,6 +44,7 @@ func (d Definition) Validate() error {
 }
 
 type Environments interface {
+	ValidateBaseBuildName(context.Context, core.BaseName) error
 	Create(context.Context, core.EnvironmentSpec) (core.Environment, error)
 	ExecForWorkspace(context.Context, string, core.WorkspaceID, core.ExecutionRequest) (core.ExecutionResult, error)
 	StopForWorkspace(context.Context, string, core.WorkspaceID) error
@@ -70,6 +71,9 @@ func (s *Service) Build(ctx context.Context, d Definition) (result Result, err e
 		return result, core.ErrUnsupported
 	}
 	if err = d.Validate(); err != nil {
+		return result, err
+	}
+	if err = s.Environments.ValidateBaseBuildName(ctx, d.Name); err != nil {
 		return result, err
 	}
 	return s.build(ctx, d.Name, d.BuilderName, func(ctx context.Context, name string, work core.Workspace) (core.Environment, error) {
