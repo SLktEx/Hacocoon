@@ -153,7 +153,9 @@ test ! -S /var/lib/packer-fixture.sock`)
 // the parent retains failed Environments and performs canonical cleanup on success.
 func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, environment core.Environment, directory, binary, socket, image, driver string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	// Validation branch only: five minutes of real offline core tests, plus the
+	// existing three-minute observation/cleanup allowance. No workflow changes.
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 	transcript, err := os.CreateTemp(directory, "detached-result-")
 	if err != nil {
@@ -167,7 +169,7 @@ func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, 
 			t.Error("detached fixture capture cleanup failed")
 		}
 	}()
-	command := exec.CommandContext(ctx, "python3", driver, binary, environment.Name, r.project, environment.RuntimeRef, image)
+	command := exec.CommandContext(ctx, "python3", driver, binary, environment.Name, r.project, environment.RuntimeRef, image, "core-300")
 	command.Env = append(os.Environ(), "HACO_CONTROL_SOCKET="+socket)
 	command.Stdout, command.Stderr = transcript, io.Discard
 	// Let the driver's existing exact-child cleanup run before bounded fallback.
@@ -187,6 +189,13 @@ func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, 
 		ContainersRemoved  int    `json:"containers_removed"`
 		WorkloadUID        int    `json:"workload_uid"`
 		AIInferences       *int   `json:"ai_inferences"`
+		CoreWork           *struct {
+			ElapsedCS     int    `json:"elapsed_cs"`
+			AfterCallerMS int    `json:"after_caller_ms"`
+			Rounds        int    `json:"rounds"`
+			CorePassed    int    `json:"core_passed"`
+			CoreSHA256    string `json:"core_sha256"`
+		} `json:"core_work"`
 	}
 	data, readErr := io.ReadAll(io.LimitReader(transcript, 4097))
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
@@ -203,6 +212,11 @@ func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, 
 		}
 		t.Fatalf("managed Docker detached fixture failed; phase=%s", phase)
 	}
+	core := receipt.CoreWork
+	if core == nil || core.ElapsedCS < 30000 || core.ElapsedCS > 42000 || core.AfterCallerMS < 300000 || core.AfterCallerMS > 420000 || core.Rounds < 1 || core.Rounds > 999999 || core.CorePassed < 1 || core.CorePassed > 999999 || !baseFingerprintPattern.MatchString(core.CoreSHA256) {
+		t.Fatal("five-minute detached core execution receipt unavailable")
+	}
+	t.Logf("PASS detached offline core tests after launching CLI returned: elapsed_centiseconds=%d after_caller_milliseconds=%d rounds=%d last_round_core_passed=%d core_receipt_sha256=%s; same exact container/lifetime, read-only public source/SDK, UID1000, network none, exit17, separate stdout/stderr/artifact recovery and exact cleanup; AI inferences=0", core.ElapsedCS, core.AfterCallerMS, core.Rounds, core.CorePassed, core.CoreSHA256)
 	t.Logf("PASS managed Docker detached caller exit, independent inspect/logs/artifact recovery, UID 1000, exit 17, wait caller cancellation 130 with container retained, exact container stop exit %d, sentinel retained and three exact container removals; AI inferences=0", receipt.StoppedExit)
 }
 

@@ -1,7 +1,10 @@
 import io
+import hashlib
 import json
 import os
 import select
+import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -230,6 +233,148 @@ class DockerWaitCancellationTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(output.getvalue()), {'state': 'failed', 'phase': 'prepare'})
         self.assertNotIn('secret', output.getvalue())
+
+
+class DockerCoreDurationTests(unittest.TestCase):
+    def fixture(self, seconds=300):
+        return detached.DetachedFixture('/candidate/haco', 'packer-docker-verify',
+                                        'haco-packer-e2e-' + 'd' * 16,
+                                        'haco-packer-docker-verify', 'sha256:' + 'c' * 64, seconds)
+
+    def long_observation(self):
+        owned = replace(fixture_owner(), core_seconds=300)
+        row = native_inspect(owned, False)
+        row['Config'].update(WorkingDir='/src', Env=list(detached.CORE_ENV))
+        row['HostConfig'].update(Memory=2 * 1024**3, PidsLimit=256)
+        row['Mounts'] += [
+            {'Type': 'bind', 'Source': detached.CORE_SOURCE, 'Destination': '/src', 'RW': False},
+            {'Type': 'bind', 'Source': detached.CORE_SDK, 'Destination': '/go', 'RW': False},
+        ]
+        return owned, row
+
+    def test_fixed_duration_does_not_change_normal_budget_or_mount_authority(self):
+        with mock.patch.object(detached.time, 'monotonic', return_value=100):
+            self.assertEqual(self.fixture(0).deadline, 220)
+            self.assertEqual(self.fixture(300).deadline, 520)
+        for value in (True, -1, 301, 3600, '300'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.fixture(value)
+        owned, row = self.long_observation()
+        self.assertEqual(detached.inspect_owned(json.dumps([row]), owned, False), (owned.started, 17))
+        for key, value in (('RW', True), ('Source', '/'), ('Destination', '/run/docker.sock')):
+            changed = json.loads(json.dumps(row))
+            changed['Mounts'][2][key] = value
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                detached.inspect_owned(json.dumps([changed]), owned, False)
+        row['Config']['Env'].append('GITHUB_TOKEN=fixture-rejected')
+        with self.assertRaises(RuntimeError):
+            detached.inspect_owned(json.dumps([row]), owned, False)
+
+    def test_caller_elapsed_and_fixed_receipt_are_checked_before_success(self):
+        fixture = self.fixture()
+        owned, row = self.long_observation()
+        fixture.docker = mock.Mock(return_value=json.dumps([row]))
+        fixture.callers_exited[owned.identity] = 0
+        result = {'elapsed_cs': 30001, 'rounds': 2, 'core_passed': 24, 'core_sha256': 'a' * 64}
+        fixture.invoke = mock.Mock(return_value=json.dumps(result))
+        with mock.patch.object(detached.time, 'monotonic', return_value=299), self.assertRaises(RuntimeError):
+            fixture.await_core_completion(owned)
+        fixture.invoke.assert_not_called()
+        with mock.patch.object(detached.time, 'monotonic', return_value=301):
+            fixture.await_core_completion(owned)
+        self.assertEqual(fixture.core_receipt, dict(result, after_caller_ms=301000))
+        for field, value in (('elapsed_cs', 29999), ('rounds', False), ('core_passed', 0),
+                             ('core_sha256', 'malformed'), ('unknown', 'field')):
+            fixture.invoke.return_value = json.dumps(dict(result, **{field: value}))
+            with self.subTest(field=field), mock.patch.object(detached.time, 'monotonic', return_value=301), self.assertRaises(RuntimeError):
+                fixture.await_core_completion(owned)
+
+    def test_composed_workload_preserves_modes_and_runs_real_core_tests(self):
+        # Exercise the actual composed UID/mode/release/body path. Injected
+        # UID input and clock readings are only local logic fixtures; this is
+        # not nonroot isolation or elapsed-time/native acceptance.
+        go = shutil.which('go')
+        self.assertIsNotNone(go)
+        with tempfile.TemporaryDirectory() as directory:
+            # This package has only standard-library imports. Copy its actual
+            # code/tests into a minimal module; do not download or fake vendor.
+            source = Path(directory, 'source')
+            (source / 'internal').mkdir(parents=True)
+            shutil.copytree(Path(__file__).resolve().parents[1] / 'internal/core', source / 'internal/core')
+            (source / 'go.mod').write_text('module github.com/SLktEx/Hacocoon\n\ngo 1.26.7\n')
+            output = Path(directory, 'output')
+            output.mkdir()
+            for name in ('home', 'cache', 'tmp'):
+                (output / name).mkdir()
+            status = Path(directory, 'status')
+            status.write_text('Name:\tunit\nUid:\t1000\t1000\t1000\t1000\n')
+            Path(directory, 'release').write_text('release\n')
+            environment = dict(item.split('=', 1) for item in detached.CORE_ENV)
+            environment = {key: value.replace('/work/output', str(output)) for key, value in environment.items()}
+            environment.pop('GOROOT')
+            script, count = re.subn(r'        read_clock\(\) \{.*?        \}\n',
+                                   '        readings=0\n        read_clock() {\n'
+                                   '            clock=$((12345 + readings * 15000))\n'
+                                   '            readings=$((readings + 1))\n        }\n',
+                                   detached.WORKLOAD, flags=re.S)
+            self.assertEqual(count, 1)
+            script = script.replace('/go/bin/go', go).replace('/work/', directory + '/')
+            script = script.replace('/proc/self/status', str(status))
+            for socket in ('/run/docker.sock', '/var/lib/incus/unix.socket', '/run/hacocoon/control.sock'):
+                script = script.replace(socket, directory + '/absent-' + Path(socket).name)
+            for mode in ('0', '300'):
+                with self.subTest(mode=mode):
+                    result = subprocess.run(['/bin/sh', '-ec', script, 'core-unit', mode],
+                                            cwd=source, env=environment,
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+                    self.assertEqual(result.returncode, 17, result.stderr[:2048])
+                    self.assertEqual(result.stdout, b'DETACHED-READY\nDETACHED-DONE\n')
+                    self.assertEqual(result.stderr, b'DETACHED-STDERR\n')
+                    self.assertEqual((output / 'artifact').read_bytes(), b'uid=1000\ncompleted\n')
+                    if mode == '0':
+                        self.assertFalse((output / 'core-duration').exists())
+                        self.assertFalse((output / 'core-tests.jsonl').exists())
+                    else:
+                        self.assertEqual((output / 'core-duration').read_text(), '30000 2\n')
+                        rows = [json.loads(line) for line in (output / 'core-tests.jsonl').read_text().splitlines()]
+                        self.assertTrue(any(row.get('Action') == 'pass' and row.get('Test') for row in rows))
+                        self.assertFalse(any(row.get('Action') in ('fail', 'skip') for row in rows))
+                        self.assertEqual((output / 'core-tests.stderr').read_bytes(), b'')
+
+    def test_core_reader_rejects_invalid_duration_failure_and_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            duration, log, error = (root / name for name in ('core-duration', 'core-tests.jsonl', 'core-tests.stderr'))
+            duration.write_text('30001 2\n')
+            raw = b'{"Action":"pass","Test":"TestCore"}\n{"Action":"pass"}\n'
+            log.write_bytes(raw)
+            error.write_bytes(b'')
+            # Only the expected OS identity changes for this local reader unit;
+            # the native invocation and script require UID/GID1000.
+            script = detached.CORE_RECEIPT.replace('st_uid != 1000', 'st_uid != ' + str(os.getuid()))
+            script = script.replace('st_gid != 1000', 'st_gid != ' + str(os.getgid()))
+            def read():
+                return subprocess.run(['python3', '-I', '-c', script, directory],
+                                      capture_output=True, timeout=3)
+            value = read()
+            self.assertEqual(value.returncode, 0, value.stderr[:256])
+            self.assertEqual(json.loads(value.stdout)['core_sha256'], hashlib.sha256(raw).hexdigest())
+            for invalid in ('29999 2\n', '42001 2\n', '30000 0\n', '30000 1.0\n'):
+                duration.write_text(invalid)
+                result = read()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b'')
+            duration.write_text('30001 2\n')
+            for invalid in (b'{"Action":"fail"}\n', b'{"Action":"skip"}\n', b'{"Action":"pass","Test":"Partial"}\n'):
+                log.write_bytes(invalid)
+                self.assertNotEqual(read().returncode, 0)
+            log.write_bytes(raw)
+            os.link(log, root / 'linked')
+            self.assertNotEqual(read().returncode, 0)
+            (root / 'linked').unlink()
+            log.unlink()
+            os.mkfifo(log)
+            self.assertNotEqual(read().returncode, 0)
 
 
 if __name__ == '__main__':
