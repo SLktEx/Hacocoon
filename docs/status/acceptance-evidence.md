@@ -6,6 +6,50 @@ Status: recorded acceptance evidence. Except for explicitly marked local candida
 
 Read each pass, failure and skip within its fixture and candidate. A narrower or later pass does not establish the cause of a different failure. Maintain evidence that changes support decisions and unresolved limits here, rather than appending daily run logs.
 
+<a id="local-git-storage-failures"></a>
+## Local Git candidate: storage observation and cleanup failures
+
+[#792](https://github.com/SLktEx/Hacocoon/pull/792) source
+`10e68c2d0058436c736ea3b159fd2ba86648ffc9`, checked merge
+`236a948092390d3d574aba8fbcb757b53c7e2cda` on accepted main `bbffb4b0`,
+shares tree `8192432c1714245831e3ee3a5084dd856b4fa7fc` with that merge.
+All checks finished on attempt 1: **40 passed and three failed**. The
+[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49081564592)
+passed all 12 jobs, and the Sonar quality gate passed. Four workflows passed;
+the Incus workflow failed in the following two native jobs and its evidence
+aggregate. This candidate is not accepted overall.
+
+The [10 GiB snapshot job](https://github.com/SLktEx/Hacocoon/actions/runs/49081564594/job/150977531306)
+failed after 12 Workspace payload observations, at the copy payload's SHA-256 streaming read in
+`after_copy_write`. The log includes the typed `context deadline exceeded`
+alongside the generic `measurement payload changed` error; it does not prove
+data corruption or a hash mismatch. The writer had returned before this phase.
+One 120-second observation context had to hash three areas totaling 40 GiB of
+logical payload (saved 10 GiB, restored 10 GiB, copy 20 GiB), together with the
+other observation work. The 751.50-second aggregate test failed and retained
+its fixture. Storage cleanup refused deletion because instance ownership or
+absence was unconfirmed; the separate Incus cleanup success does not clear that
+refusal. The physical I/O bottleneck remains unproven.
+
+The [Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49081564594/job/150977531084)
+passed normal seed/build, self-build artifact retention and the existing Docker
+detach checks. It also built/imported the explicit custom Git developer Base.
+The new local-Git fixture then failed with `local Git exact container stop was
+unconfirmed`: cleanup requires stop stdout to equal the full owned container ID.
+The whole Packer test failed after 656.88 seconds. No final Git pass marker or
+confirmed exact Git-resource cleanup was emitted; this is not completed local
+Git or human/AI handover acceptance. Intermediate continuation is only inferred
+from control flow, not a separately emitted final HEAD/hash receipt.
+
+The [official Docker v29.10.2 stop implementation](https://github.com/docker/cli/blob/v29.10.2/cli/command/container/stop.go)
+marks `--time` deprecated. A checksum-pinned Docker 29.10.2 CLI probe without a
+daemon reproduced that warning on stdout. The original native stop stdout was not
+logged. Follow-up fixture changes address payload-scaled observation allowance
+and read-error diagnosis, and use supported `--timeout` with the same one-second
+stop grace and exact identity checks. They require new-source native acceptance;
+local validation does not relabel these failures. No workflow rerun or manual
+cancellation was used to replace this source's result.
+
 <a id="pinned-plugin-detached-native"></a>
 ## Scoped native results for pinned plugin seed and Docker detach
 
@@ -43,8 +87,49 @@ local regressions and independent review had run and passed. That patch scopes a
 deadline. Acceptance must be decided on the new checked source; neither it nor
 the successful paths above can relabel the failed `4c590e0f` run.
 
+The earlier [#789](https://github.com/SLktEx/Hacocoon/pull/789) source
+`e7448c1569df92d2b833be51ebc9a3bce94e9ff9` also remains failed. Its
+[Windows reclamation job](https://github.com/SLktEx/Hacocoon/actions/runs/49072694734/job/150950760820)
+was automatically canceled with the explicit 55-minute job-limit annotation.
+The raw job log was unavailable, so the internal blocked phase and cleanup remain
+unknown. Separate plugin-rate-limit and detached-driver path failures do not
+establish the cause of that cancellation; later candidates do not overwrite it.
+
 <a id="current-practical-acceptance"></a>
 ## Accepted initial development, parallel execution and self-build
+
+[PR #791](https://github.com/SLktEx/Hacocoon/pull/791) established the following
+acceptance at main `bbffb4b0d00dbc8d2beb83fc3b811bf603425d19`.
+Its source `d4e70b88abe277f29588d42debc198a8bcab13d2`, checked merge
+`1f2a6db25f30e4fe95463337b8b95202247e307b` on previous main `c4225460`, passed
+all 43 checks and five workflows on attempt 1. Source, checked merge and squashed main share tree
+`b48ce25fb1f3b251cc00505f0ef70c31c03734c5`.
+That main's own push independently passed 32 checks and four workflows on attempt 1:
+[test](https://github.com/SLktEx/Hacocoon/actions/runs/49080978481),
+[quality](https://github.com/SLktEx/Hacocoon/actions/runs/49080978562),
+[Incus](https://github.com/SLktEx/Hacocoon/actions/runs/49080978506) and
+[cache warmup](https://github.com/SLktEx/Hacocoon/actions/runs/49080978568).
+
+Its [Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49078588039)
+passed all 12 jobs, including fresh default-deny SSH as guest root, actual
+VS Code 1.136.1 editing in a separate custom-Base Environment, upgrade and restart.
+Public reclamation returned 5,822,742,528 VHDX allocated bytes and retained work.
+The [Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49078588003/job/150968213533)
+passed 1/2/4/10/20 held offline commands in 20 owned Environments with independent
+Workspaces, plus one baseline Environment; normal pinned seed reuse across two
+builds; and detached Docker caller/wait/stop/cleanup in
+one Environment with three Docker workloads. Self-build passed 24 core success
+events, including parent/child tests, and retained artifact hashes and UID/GID 1000
+after restart without rebuilding or retesting. Each Environment's Git branch in
+the 20-Environment trial and AI performance were not measured; AI inference count is zero.
+The [10 GiB Workspace fixture](https://github.com/SLktEx/Hacocoon/actions/runs/49078588003/job/150968213500)
+passed in 584.79 seconds with 17 observations, content hashes, CoW independence,
+last-payload unlink and owned cleanup. Logical deletion did not immediately reduce
+whole-pool backing allocation. Compression, deduplication and 100 GiB payloads
+were not measured. The later [#792 failures](#local-git-storage-failures) remain
+separate and do not invalidate or replace this source-bound evidence.
+
+### Earlier accepted source
 
 [#786](https://github.com/SLktEx/Hacocoon/pull/786) source
 `a127de9774f876068348c446e5beef24432d3556`, checked merge
@@ -71,9 +156,9 @@ passed with monotonic `haco exec` call durations of **1800.142** and **3600.139 
 exit 7, cancellation/state checks and owned cleanup. The caller remained attached;
 these offline tests do not establish caller-independent job lifetime or real AI development.
 
-The subsequent pinned-plugin seed and detached-Docker paths have
-[scoped native passes](#pinned-plugin-detached-native), while that candidate remains
-unaccepted overall. The user's PC, actual Codex inference, same non-root
+The historical [#790 scoped passes and failure](#pinned-plugin-detached-native)
+remain bound to that source; #791's subsequent whole-candidate acceptance is
+recorded above. The user's PC, actual Codex inference, same non-root
 Workspace/branch/dirty-state handover and formal v0.69.0 release remain unverified
 or incomplete. Hosted CI acceptance does not complete those outcomes.
 

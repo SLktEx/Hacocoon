@@ -27,3 +27,31 @@ open自体は権限を与えません。
 
 `haco open --select`は既存Environmentを明示的に選び、同じopenサービスで開いて
 last-openedを更新します。通常のopenでは選択画面を要求しません。
+
+## 非rootによるローカルGit作業の継続
+
+既存Packer実機試験は、二つのCLI actorが順番に作業を引き継ぐ限定的な受入を定義します。
+配布済みの公開recipeにGitの明示provisionerを加え、通常のPacker build/importで別の
+カスタム開発Baseを作ります。GitはそのカスタムBaseの前提で、既定Baseへ追加しません。
+公開Git実行ファイル、shell、共有ライブラリだけからオフラインDocker imageを作ります。
+
+一つの私有Environmentに、独立した所有権のOCI StoreとWorkspaceを割り当てます。
+actorは正確なDockerコンテナ一つをUID/GID 1000で共有し、通信なし、rootfs読取専用、
+新しく作った試験所有Workspaceサブツリーだけをmountします。管理socket、Host home、
+Git設定、認証情報はworkloadへ渡しません。通常の`haco exec`は毎回終了を待ってから
+次を呼びます。最初のlocal commit後、同じbranch/HEADを保って編集と小さなshell試験を
+往復し、tracked二ファイルの未commit変更とuntracked一ファイルを残します。
+remoteは登録せず、system/global Git設定、hooks、署名、credential helperを使いません。
+
+通常の`haco env stop`と`haco env start`でEnvironment、Workspace、immutable Base、
+OCIの正規identityを保持する必要があります。Dockerは明示起動まで停止したままとし、
+同じ既存コンテナを再開します。追加編集の前にbranch/HEAD/dirty status、Git版、
+有界なファイルhash、local Git config/indexを含むUID/GID 1000の所有権、私有home/cacheの
+印を照合します。所有権不明や試験失敗では資源を残し、成功時だけ正確なコンテナと正規の
+所有資源を片付けます。既存の呼出し単位・親操作の期限は維持します。
+
+受入の判定には正確なchecked sourceの実機結果が必要です。Environment一つ、Docker
+コンテナ一つ、同時作業command最大一つ、AI推論ゼロ件と数えます。人間によるVS Code編集、
+Codex認証・推論、通常managed checkoutの非root利用、外部Git操作の実証ではありません。
+managed checkoutのroot専用`.git/config`とBroker権限は維持します。これは所有サブツリー内の
+新しいlocal repositoryで、既存ユーザーデータの権限移行ではありません。

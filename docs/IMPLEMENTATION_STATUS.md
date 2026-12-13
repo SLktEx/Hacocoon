@@ -59,14 +59,17 @@ and guest localhost acceptance remain separate. See
 
 ## Verification boundary
 
-Accepted main `c4225460` has [source-bound hosted evidence](status/acceptance-evidence.md#current-practical-acceptance)
+Accepted main `bbffb4b0` has [source-bound hosted evidence](status/acceptance-evidence.md#current-practical-acceptance)
 for fresh default-deny Windows SSH, separate-Environment VS Code use, 20 offline
-command Environments, a 10 GiB Workspace and non-root Docker self-build artifact retention.
-AI inference remains zero. Candidate `4c590e0f` has [scoped native seed/detach passes](status/acceptance-evidence.md#pinned-plugin-detached-native),
-but its 10 GiB snapshot lane failed and the candidate remains unaccepted overall.
-The scoped writer-budget correction requires acceptance of its exact new checked
-source; local tests/review alone do not establish that acceptance. User-PC
-acceptance, same-owner human/AI handover and formal v0.69.0 release remain incomplete.
+command Environments, a 10 GiB Workspace, pinned plugin seed reuse, detached Docker
+workloads and non-root Docker self-build artifact retention. Its #791 candidate
+passed 43 checks/five workflows; main's own push separately passed 32 checks/four
+workflows. AI inference remains zero. Later candidate `10e68c2d` passed all 12
+Windows jobs but [failed storage observation and local-Git cleanup](status/acceptance-evidence.md#local-git-storage-failures):
+40 checks passed and three failed. It does not establish completed Git handover.
+Follow-up fixture corrections still require new-source native acceptance. Earlier
+candidate failures remain recorded. User-PC acceptance, same-owner human/AI
+handover and formal v0.69.0 release remain incomplete.
 
 Implemented: Windows private notification launches own their descendants from
 process creation. Failed readiness releases its launch reservation only after

@@ -62,13 +62,16 @@ Physical Host のループバック拒否、DNS の固定、Environment 内の l
 
 ## 確認の境界
 
-受入済みmain `c4225460`には、新規default-denyでのWindows SSH、別Environmentでの
-VS Code、20環境のオフラインコマンド、10 GiB Workspace、非root Dockerでの自己ビルド成果物保持の
+受入済みmain `bbffb4b0`には、新規default-denyでのWindows SSH、別Environmentでの
+VS Code、20環境のオフラインコマンド、10 GiB Workspace、固定plugin seed再利用、
+Docker detach、非root Dockerでの自己ビルド成果物保持の
 [source付きhosted検証証拠](status/acceptance-evidence.ja.md#current-practical-acceptance)があります。
-AI推論は0件です。候補`4c590e0f`では[seed・detachの限定した実機経路が成功](status/acceptance-evidence.ja.md#pinned-plugin-detached-native)しましたが、
-10 GiB snapshot試験が失敗し、候補全体は未受入です。writerの時間枠修正は新しいchecked sourceの
-受入結果で判断し、局所試験・レビューと実機結果を区別します。本人PCでの受入、同一所有者による
-人間・AI引継ぎ、v0.69.0正式公開は未完了です。
+#791候補は43 check・5 workflow、そのmainへのpushは別に32 check・4 workflowが成功しました。
+AI推論は0件です。後続候補`10e68c2d`はWindows全12 jobが成功した一方、
+[ストレージ観測とローカルGitの後始末が失敗](status/acceptance-evidence.ja.md#local-git-storage-failures)し、
+全checkは40件成功・3件失敗でした。Git引継ぎの完了は示していません。後続のfixture修正は
+新sourceでの実機受入が必要です。以前の候補の失敗も保持します。本人PCでの受入、
+同一所有者による人間・AI引継ぎ、v0.69.0正式公開は未完了です。
 
 実装済み: Windowsの通知用起動は、作成時から子孫プロセスを所有する。
 接続準備に失敗した場合は、終了を確認してから起動排他を解放する。

@@ -6,6 +6,45 @@
 
 成功・失敗・スキップは試験構成に結び付けて読みます。同じ実行内の一部成功や後続の成功だけで、別の失敗原因が解決したとは判断しません。日々の実行ログを追記するのではなく、判断を変える証拠と未解決事項だけを更新します。
 
+<a id="local-git-storage-failures"></a>
+## ローカルGit候補のストレージ観測と後始末の失敗
+
+[#792](https://github.com/SLktEx/Hacocoon/pull/792)のsource
+`10e68c2d0058436c736ea3b159fd2ba86648ffc9`、受入済みmain `bbffb4b0`上の
+checked merge `236a948092390d3d574aba8fbcb757b53c7e2cda`は、同じtree
+`8192432c1714245831e3ee3a5084dd856b4fa7fc`です。
+全checkが初回で終了し、**40件成功・3件失敗**でした。
+[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49081564592)の
+全12 jobとSonar quality gateは成功しました。4 workflowが成功した一方、
+Incus workflowでは次の実機2 jobと証拠集計が失敗し、候補全体は未受入です。
+
+[10 GiB snapshot job](https://github.com/SLktEx/Hacocoon/actions/runs/49081564594/job/150977531306)は、
+Workspace payloadの観測12件の後、`after_copy_write`のcopy payloadをSHA-256で逐次読取りする途中で失敗しました。
+汎用の`measurement payload changed`に型付き`context deadline exceeded`が併記され、
+データ破損やhash不一致を証明するものではありません。writerはこの段階より前に戻っています。
+共通120秒の観測contextで3領域・論理40 GiB分のpayload読取り
+（saved 10 GiB・restored 10 GiB・copy 20 GiB）と他の観測処理を行う構成でした。
+aggregate試験は751.50秒で失敗し、fixtureを保持しました。storage cleanupはinstanceの
+所有または不在を確認できず削除を拒否しています。別のIncus cleanupの成功で、この拒否を
+解消済みとは扱いません。物理I/Oの律速箇所は未確定です。
+
+[Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49081564594/job/150977531084)では、
+通常seed/build、自己ビルド成果物保持、既存Docker detachの確認が成功し、
+明示的なcustom Git developer Baseのbuild/importも成功しました。
+その後、新しいローカルGit fixtureが`local Git exact container stop was unconfirmed`で失敗しました。
+cleanupはstopのstdoutが所有するcontainer ID全体と一致することを要求します。
+Packer試験全体は656.88秒で失敗し、最終Git PASS markerもGit資源の削除完了も出ていません。
+ローカルGitや人間・AI引継ぎの受入完了とは扱いません。途中の継続は制御フローからの推論であり、
+最終HEAD/hashの独立したreceiptは出力されていません。
+
+[公式Docker v29.10.2のstop実装](https://github.com/docker/cli/blob/v29.10.2/cli/command/container/stop.go)は、
+`--time`を非推奨にしています。checksumを固定した同版CLIをdaemonなしで動かし、
+その警告がstdoutへ出ることを再現しました。元の実機stopのstdout本文は記録されていません。
+後続のfixture修正はpayload量に応じた観測時間枠と読取りエラーの診断を扱い、
+同じ1秒の停止猶予・厳密な識別確認を保ったまま、対応済みの`--timeout`を使います。
+新sourceでの実機受入が必要で、局所検証を元の失敗の成功に読み替えません。
+このsourceの結果を置換するworkflow再実行や手動取消は行っていません。
+
 <a id="pinned-plugin-detached-native"></a>
 ## 固定plugin seedとDocker detachで確認した実機結果
 
@@ -39,8 +78,45 @@ Packer試験の**439.35秒**は試験全体の時間で、detached workloadの�
 固定10 GiB writerだけに120秒のコマンド枠を与えます。受入は新しいchecked sourceの結果で判断し、
 この修正や上記の成功を、失敗した`4c590e0f` runの成功へ読み替えません。
 
+先行する[#789](https://github.com/SLktEx/Hacocoon/pull/789)のsource
+`e7448c1569df92d2b833be51ebc9a3bce94e9ff9`も失敗のまま保持します。
+[Windows reclamation job](https://github.com/SLktEx/Hacocoon/actions/runs/49072694734/job/150950760820)は、
+55分のjob上限超過という明示的なannotationを伴って自動取消となりました。
+原ログを取得できなかったため、内部の停止箇所とcleanup結果は不明です。
+別のplugin-rate-limit・detach driverパスの失敗から、この取消の原因は判断できません。
+後続候補の結果で上書きしません。
+
 <a id="current-practical-acceptance"></a>
 ## 受入済みの初回開発・並列実行・自己ビルド
+
+[PR #791](https://github.com/SLktEx/Hacocoon/pull/791)では、main
+`bbffb4b0d00dbc8d2beb83fc3b811bf603425d19`への受入時に以下を確認しました。
+source `d4e70b88abe277f29588d42debc198a8bcab13d2`、以前のmain `c4225460`上の
+checked merge `1f2a6db25f30e4fe95463337b8b95202247e307b`で、
+全43 check・全5 workflowが初回で成功しました。squash merge後のmain、source、checked mergeは同じtree
+`b48ce25fb1f3b251cc00505f0ef70c31c03734c5`です。
+そのmainへのpushも別に全32 check・全4 workflowが初回で成功しました。
+対象は[test](https://github.com/SLktEx/Hacocoon/actions/runs/49080978481)、
+[quality](https://github.com/SLktEx/Hacocoon/actions/runs/49080978562)、
+[Incus](https://github.com/SLktEx/Hacocoon/actions/runs/49080978506)、
+[cache warmup](https://github.com/SLktEx/Hacocoon/actions/runs/49080978568)です。
+
+[Windows workflow](https://github.com/SLktEx/Hacocoon/actions/runs/49078588039)は全12 jobが成功し、
+guest rootでの初回default-deny SSH、別のcustom-Base Environmentでの実VS Code 1.136.1編集、
+更新・再起動を確認しました。公開容量回収ではVHDX割当量5,822,742,528バイトを返却し、作業を保持しました。
+[Host-tooling job](https://github.com/SLktEx/Hacocoon/actions/runs/49078588003/job/150968213533)では、
+独立Workspaceを持つ試験所有20 Environmentとbaseline 1個で1/2/4/10/20個のオフラインコマンドを
+保持する試験、通常build 2回での固定seed再利用、
+1 Environment・3 Docker workloadでのdetach後のcaller/wait/stop/cleanupが成功しました。
+自己ビルドは親・子テストを含むcore成功イベント24件を確認し、再開後も成果物hashとUID/GID 1000を
+保持しました。再開後の再build・再testは行っていません。20環境それぞれのGit branchは未計測で、
+AI性能も未測定です。AI推論数は0件です。
+[10 GiB Workspace試験](https://github.com/SLktEx/Hacocoon/actions/runs/49078588003/job/150968213500)は
+584.79秒で成功し、17件の観測、内容hash、CoWの独立性、最後のpayloadのunlink、所有資源の削除を
+確認しました。論理削除直後にpool全体のbacking割当量は減っていません。圧縮・重複排除・100 GiB payloadは
+未測定です。後続の[#792の失敗](#local-git-storage-failures)は別に保持し、このsource付き証拠の取消や置換とはしません。
+
+### 以前の受入済みsource
 
 [#786](https://github.com/SLktEx/Hacocoon/pull/786)のsource
 `a127de9774f876068348c446e5beef24432d3556`、
@@ -66,8 +142,8 @@ checked merge`c33df793d8b731190362cc585294a1f579d6e5be`の結果です。
 終了コード7、取消・状態確認、所有資源の削除も確認しました。callerは接続を維持しており、
 このオフライン試験はcallerから独立したジョブ寿命や実AI開発の証明ではありません。
 
-後続の固定plugin seed・Docker detach経路は[限定した実機成功](#pinned-plugin-detached-native)を
-確認しましたが、その候補全体は未受入です。本人PC、Codex実推論、同一非rootの
+過去の[#790の限定成功と失敗](#pinned-plugin-detached-native)は、そのsourceに結び付けて保持し、
+後続#791の候補全体の受入は上で区別しています。本人PC、Codex実推論、同一非rootの
 Workspace・branch・未commit状態の引継ぎ、v0.69.0正式公開は未検証または未完了です。
 hosted CIの成功でこれらを完了とは扱いません。
 

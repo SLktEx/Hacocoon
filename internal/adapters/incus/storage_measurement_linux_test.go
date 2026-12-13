@@ -128,8 +128,11 @@ func storageMeasurementHashesWithSize(ctx context.Context, path string, fileByte
 		// observation deadline between reads, including the bounded 10 GiB option.
 		count, readErr := io.Copy(digest, io.LimitReader(&archiveContextReader{ctx: ctx, reader: file}, fileBytes+1))
 		closeErr := file.Close()
-		if statErr != nil || !os.SameFile(info, opened) || readErr != nil || closeErr != nil || count != fileBytes {
-			return nil, errors.Join(fmt.Errorf("measurement payload changed"), readErr, closeErr)
+		if readErr != nil || closeErr != nil {
+			return nil, errors.Join(fmt.Errorf("measurement payload read failed"), readErr, closeErr)
+		}
+		if statErr != nil || !os.SameFile(info, opened) || count != fileBytes {
+			return nil, errors.Join(fmt.Errorf("measurement payload changed"), statErr)
 		}
 		hashes[entry.Name()] = hex.EncodeToString(digest.Sum(nil))
 	}
