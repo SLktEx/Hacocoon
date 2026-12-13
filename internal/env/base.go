@@ -12,6 +12,42 @@ type BaseCatalogProvider interface {
 	InspectBase(context.Context, core.BaseName) (core.BaseInfo, error)
 }
 
+func (r *Router) ValidateBaseBuildName(ctx context.Context, name core.BaseName) error {
+	if r == nil {
+		return core.ErrRuntimeUnavailable
+	}
+	provider, err := r.provider(r.defaultProvider)
+	if err != nil {
+		return err
+	}
+	validator, ok := provider.(interface {
+		ValidateBaseBuildName(context.Context, core.BaseName) error
+	})
+	if !ok {
+		return core.ErrUnsupported
+	}
+	return validator.ValidateBaseBuildName(ctx, name)
+}
+
+func (r *Router) ValidateBaseImportName(ctx context.Context, name core.BaseName) error {
+	if r == nil {
+		return core.ErrRuntimeUnavailable
+	}
+	// Match CreateEnvironmentFromArchive's fixed Incus interpreter, not the
+	// default provider used by ordinary definition builders.
+	provider, err := r.provider(ProviderIncus)
+	if err != nil {
+		return err
+	}
+	validator, ok := provider.(interface {
+		ValidateBaseImportName(context.Context, core.BaseName) error
+	})
+	if !ok {
+		return core.ErrUnsupported
+	}
+	return validator.ValidateBaseImportName(ctx, name)
+}
+
 func (r *Router) ListBases(ctx context.Context) ([]core.BaseInfo, error) {
 	if r == nil {
 		return nil, core.ErrRuntimeUnavailable

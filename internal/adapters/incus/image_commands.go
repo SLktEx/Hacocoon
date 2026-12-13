@@ -15,11 +15,11 @@ import (
 const imageTagDescription = "Hacocoon Image tag v1"
 
 func (p *BaseProvider) TagImage(ctx context.Context, source, target core.BaseName) (core.BaseInfo, error) {
+	if err := ValidateBasePublicationName(target); err != nil {
+		return core.BaseInfo{}, err
+	}
 	p.baseMu.Lock()
 	defer p.baseMu.Unlock()
-	if !basebuild.NamePattern.MatchString(string(target)) {
-		return core.BaseInfo{}, core.ErrInvalidArgument
-	}
 	if _, ok := p.sources[target]; ok {
 		return core.BaseInfo{}, core.ErrAlreadyExists
 	}
@@ -77,9 +77,12 @@ func (p *BaseProvider) RemoveImageTag(ctx context.Context, name core.BaseName) e
 // CommitImage uses the same native rootfs isolation and ownership receipts as
 // Snapshot capture. Attached Workspace/Volume/OCI disks never enter the Image.
 func (p *BaseProvider) CommitImage(ctx context.Context, env core.Environment, lease core.WorkspaceLease, name core.BaseName) (result core.BaseInfo, err error) {
+	if err := ValidateBasePublicationName(name); err != nil {
+		return result, err
+	}
 	p.baseMu.Lock()
 	defer p.baseMu.Unlock()
-	if !basebuild.NamePattern.MatchString(string(name)) || lease.Ephemeral || !lease.MatchesEnvironment(env) || !core.ValidEnvironmentInstanceID(lease.InstanceID) {
+	if lease.Ephemeral || !lease.MatchesEnvironment(env) || !core.ValidEnvironmentInstanceID(lease.InstanceID) {
 		return result, core.ErrInvalidArgument
 	}
 	if _, ok := p.sources[name]; ok {

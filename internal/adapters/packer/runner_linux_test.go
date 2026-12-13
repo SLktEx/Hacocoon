@@ -25,6 +25,25 @@ func (f importFunc) ImportBase(ctx context.Context, r io.Reader, req basebuild.I
 	return f(ctx, r, req)
 }
 
+func TestBuildRejectsUnpublishableNamesBeforeWorkerAllocation(t *testing.T) {
+	template := basebuild.PackerTemplate{Files: []basebuild.SourceFile{{Path: "base.pkr.hcl", Data: []byte("build {}")}}}
+	for _, name := range []string{strings.Repeat("a", 51), strings.Repeat("a", 63), "tools.", "tools-"} {
+		t.Run(name, func(t *testing.T) {
+			// A removed guard must not launch a real worker from this regression.
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			client := importFunc(func(context.Context, io.Reader, basebuild.ImportRequest) (basebuild.Result, error) {
+				t.Fatal("rejected name reached archive upload")
+				return basebuild.Result{}, nil
+			})
+			result, err := Build(ctx, template, basebuild.ImportRequest{Name: core.BaseName(name)}, client)
+			if !errors.Is(err, core.ErrInvalidArgument) || result.Builder != "" || result.State != "" {
+				t.Fatal("rejected name allocated a worker", result, err)
+			}
+		})
+	}
+}
+
 func TestArtifactImportFailureAndUnknownReplyRetainReceiptWithoutRetry(t *testing.T) {
 	for _, mode := range []string{"ready", "stream", "import", "unknown", "cleanup", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
