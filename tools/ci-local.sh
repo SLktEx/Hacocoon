@@ -167,6 +167,7 @@ run_test() {
   python3 tools/test_cleanup_ci_base_asset.py
   python3 tools/test_forward_application.py
   python3 tools/test_environment_exec_cancel.py
+  python3 tools/test_environment_exec_parallel.py
   python3 tools/test_installed_workspace_input.py
   python3 tools/test_installed_oci_images.py
   python3 tools/test_controller_signals.py

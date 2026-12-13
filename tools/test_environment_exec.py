@@ -8,6 +8,7 @@ from environment_exec_arguments import verify_arguments
 from environment_exec_duration import verify_duration
 from environment_exec_stream import verify_streaming
 from environment_exec_cancel import cleanup_environment, run_product, verify_cancellation
+from environment_exec_parallel import verify_parallel
 
 
 def main():
@@ -58,6 +59,7 @@ def main():
             cleanup_environment(name, original, invoke, rows, sys.exc_info()[1])
     assert rows() == baseline
     print("ENVIRONMENT EXEC / EXIT 17 / STREAM / CANCEL / STOPPED REFUSAL: PASS")
+    verify_parallel(product, image)
 
 
 if __name__ == "__main__":
