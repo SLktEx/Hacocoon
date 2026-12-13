@@ -110,6 +110,7 @@ func TestRealIncusPackerBaseBuildE2E(t *testing.T) {
 	envs := workspace.New(provider, store)
 	service := &basebuild.Service{Environments: envs}
 	server := control.NewServer()
+	must(controlapi.RegisterExec(server, envs))
 	must(controlapi.RegisterBaseImport(server, func(ctx context.Context, input io.Reader, req basebuild.ImportRequest) (basebuild.Result, error) {
 		return service.Import(ctx, req, input, directory)
 	}))
@@ -241,7 +242,7 @@ print("clean")`)
 	}
 	must(envs.DeleteTemporary(ctx, env.Name, work))
 	must(envs.DeleteTemporary(ctx, next.Name, nextWork))
-	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, projectInputs)
+	managedBase := verifyPackerManagedDockerBase(t, ctx, r, envs, resources, directory, binary, socket, projectInputs)
 	images, err := manager.List(ctx)
 	must(err)
 	for _, image := range images {

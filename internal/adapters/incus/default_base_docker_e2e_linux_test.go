@@ -5,7 +5,9 @@ package incus
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +23,7 @@ import (
 // Build the shipped recipe through normal Host tooling; do not supplement the
 // guest's packages, runtime configuration or Policy. Failed resources remain
 // owned and available for the parent fixture's diagnostics.
-func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory string, inputs selfBuildInputs) core.BaseName {
+func verifyPackerManagedDockerBase(t *testing.T, ctx context.Context, r *Runtime, envs *workspace.Service, resources *persistentresource.Service, directory, binary, socket string, inputs selfBuildInputs) core.BaseName {
 	t.Helper()
 	const base core.BaseName = "packer-docker-tools"
 	args := packerFixtureBuildArgs(r.project, base)
@@ -103,6 +105,7 @@ test ! -S /var/lib/packer-fixture.sock`)
 		t.Fatal("Docker workload did not write as the non-root user")
 	}
 	selfBuildReceipt := verifyManagedDockerSelfBuild(t, ctx, r, environment, inputs, guest)
+	verifyManagedDockerDetached(t, ctx, r, environment, directory, binary, socket, image)
 	guest("explicit stop", "systemctl stop docker.service")
 	assertStopped()
 	startDocker()
@@ -142,6 +145,65 @@ test ! -S /var/lib/packer-fixture.sock`)
 	}
 	t.Log("PASS managed Docker start/info, offline UID 1000 workload, explicit stop, Environment restart without Docker autostart, retained image/Workspace, explicit continuation and owned cleanup")
 	return base
+}
+
+// Keep the ordinary CLI/controller/Incus execution path in this private fixture.
+// This driver owns only local caller processes and three exact Docker identities;
+// the parent retains failed Environments and performs canonical cleanup on success.
+func verifyManagedDockerDetached(t *testing.T, ctx context.Context, r *Runtime, environment core.Environment, directory, binary, socket, image string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	transcript, err := os.CreateTemp(directory, "detached-result-")
+	if err != nil {
+		t.Fatal("detached fixture capture unavailable")
+	}
+	defer func() {
+		if err := transcript.Close(); err != nil {
+			t.Error("detached fixture capture close failed")
+		}
+		if err := os.Remove(transcript.Name()); err != nil {
+			t.Error("detached fixture capture cleanup failed")
+		}
+	}()
+	driver := filepath.Join("..", "..", "..", "tools", "environment_docker_detached.py")
+	command := exec.CommandContext(ctx, "python3", driver, binary, environment.Name, r.project, environment.RuntimeRef, image)
+	command.Env = append(os.Environ(), "HACO_CONTROL_SOCKET="+socket)
+	command.Stdout, command.Stderr = transcript, io.Discard
+	// Let the driver's existing exact-child cleanup run before bounded fallback.
+	command.Cancel = func() error { return command.Process.Signal(os.Interrupt) }
+	command.WaitDelay = 45 * time.Second
+	runErr := command.Run()
+	if _, err := transcript.Seek(0, io.SeekStart); err != nil {
+		t.Fatal("detached fixture capture unreadable")
+	}
+	var receipt struct {
+		State              string `json:"state"`
+		Phase              string `json:"phase"`
+		CompletedExit      int    `json:"completed_exit_code"`
+		WaiterCancelExit   int    `json:"waiter_cancel_exit_code"`
+		StoppedExit        int    `json:"stopped_exit_code"`
+		ArtifactsRecovered int    `json:"artifacts_recovered"`
+		ContainersRemoved  int    `json:"containers_removed"`
+		WorkloadUID        int    `json:"workload_uid"`
+		AIInferences       *int   `json:"ai_inferences"`
+	}
+	data, readErr := io.ReadAll(io.LimitReader(transcript, 4097))
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if readErr != nil || len(data) > 4096 || decoder.Decode(&receipt) != nil || decoder.Decode(new(any)) != io.EOF {
+		t.Fatal("detached fixture result unavailable or malformed")
+	}
+	if runErr != nil || receipt.State != "succeeded" || receipt.Phase != "complete" || receipt.CompletedExit != 17 || receipt.WaiterCancelExit != 130 || (receipt.StoppedExit != 23 && receipt.StoppedExit != 137) || receipt.ArtifactsRecovered != 2 || receipt.ContainersRemoved != 3 || receipt.WorkloadUID != 1000 || receipt.AIInferences == nil || *receipt.AIInferences != 0 {
+		phase := receipt.Phase
+		switch phase {
+		case "prepare", "launch_complete", "launch_cancel", "launch_sentinel", "waiter_cancel", "recover_complete", "cancel_container", "recover_sentinel", "cleanup", "complete":
+		default:
+			phase = "unknown"
+		}
+		t.Fatalf("managed Docker detached fixture failed; phase=%s", phase)
+	}
+	t.Logf("PASS managed Docker detached caller exit, independent inspect/logs/artifact recovery, UID 1000, exit 17, wait caller cancellation 130 with container retained, exact container stop exit %d, sentinel retained and three exact container removals; AI inferences=0", receipt.StoppedExit)
 }
 
 // Assemble only the public distro shell and its libraries already in the Base.

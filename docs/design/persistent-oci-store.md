@@ -148,6 +148,55 @@ The same owned Environment also runs the bounded
 This supplies project source and tooling explicitly; it does not add Go to the
 Base or establish human/AI handover or AI inference.
 
+### Detached workload caller lifetime
+
+After explicit Docker startup, an Environment administrator can use Docker's
+existing [`run --detach`](https://docs.docker.com/reference/cli/docker/container/run/#detach)
+to return a container ID immediately. The Docker daemon owns that container's
+lifetime after the launching `haco exec` finishes. This does not change ordinary
+[`haco exec` cancellation](controller-client-transport.md#environment-execution-and-cancellation)
+or add a Hacocoon job API. The administrator retains the full container ID,
+an operation-specific name and ownership labels, and checks them with the pinned
+image and current state before later actions. An uncertain creation remains
+owned; do not retry by name or substitute a similarly named container.
+
+Separate `haco exec ENV -- docker --host unix:///run/docker.sock ...` calls can
+inspect the retained container, retrieve its logs, wait for completion and read
+Workspace artifacts. Docker [`wait`](https://docs.docker.com/reference/cli/docker/container/wait/)
+prints the container's exit code; this is distinct from the wait client's exit
+status. Canceling that caller cancels waiting. Deliberately stopping the workload
+is a separate [`stop`](https://docs.docker.com/reference/cli/docker/container/stop/)
+operation against the verified full ID. While one `haco exec` holds the same
+Environment's lifecycle lock, another execution cannot supply a completion signal;
+cancel the waiting caller before the next command if the workload needs that input.
+
+The existing Packer native fixture defines an offline acceptance using its
+prepared shell image, ordinary Workspace and managed Docker daemon. All three
+containers run as UID/GID 1000 with `--network none`, a read-only rootfs, dropped
+capabilities, no-new-privileges, no restart policy and only their own Workspace
+area mounted. Root Docker/control sockets and credentials are not mounted into
+the workloads. Administration remains guest-root work, not authority delegated
+to the non-root workload.
+
+A ready/release FIFO makes completion independent of the original caller. Separate
+ordinary CLI calls verify inspect state, distinct stdout/stderr, exit 17 and the
+recovered artifact bytes and UID/GID. The fixture also cancels an exact `docker
+wait` caller, requires CLI exit 130 and waiter PID/starttime absence without an
+Environment restart, and verifies the container remains running. A bounded,
+read-only provider observation checks that the same PID has become the intended
+Docker wait process while the lifecycle lock is held. It cannot signal, repair or
+release anything. Explicit stop targets only the full owned container ID; a
+second live container must remain unchanged. Successful cleanup removes only the
+three verified, exited IDs and confirms their absence. Unknown ownership or
+failure retains the parent's Environment for diagnosis.
+
+These are test definitions until exact-source native execution passes. The
+handshake adds no mandatory three-minute sleep and does not prove a detached
+workload ran longer than 150 seconds, resolve a particular caller's 150-second
+limit, or establish Codex inference. Longer attached CLI measurements are separate
+evidence. Environment stop/restart does not automatically start Docker or resume
+these containers; the existing explicit-start contract is unchanged.
+
 ## Default Environment creation flow
 
 Status: **partial**. Default copy/reuse and opt-out are implemented. The bounded
