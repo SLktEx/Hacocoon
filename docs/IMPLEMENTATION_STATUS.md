@@ -21,7 +21,7 @@ This page describes current code reality in this checkout; the integration secti
 | [Installation / Host](guides/installation.md) | implemented | Ubuntu 26.04+ / dedicated WSL 2, controller-backed setup and doctor, persistent trusted `haco-host`. Native Ubuntu retains its login shell; no native Windows `haco.exe`. Managed-user preparation tolerates a validated pre-existing non-root access group. Native interop/ordinary entry have candidate-bound packaged Windows CI evidence; wider installations remain separate. |
 | [Repository / Workspace](guides/git-workflow.md) | implemented | Register branch-independent sources; create independent managed copies and collections. Exclusive leases survive stop. Selected membership in independent forks and checkout/linked-worktree input are implemented; in-place membership editing is unsupported. Repeated registration refreshes remote default branches and can retry owned source preparation; existing Environment data is never repaired automatically. |
 | [Environment lifecycle](guides/data-lifetime.md) | implemented | Managed/external Workspace creation, status/list, stop/start/delete. Automatic Workspace and its Store are deleted with their Environment; explicit Volumes and legacy independently managed data survive. Ownership ambiguity blocks release. `switch-base` is disabled/on hold. |
-| [SSH / editor](design/client-and-interactive-access.md) | implemented | Repeatable key/config setup, last-opened `haco open` continuation, pinned portless SSH through ProxyCommand and controller UDS, default VS Code or `--client ssh`; proxy environment is automatic. Broader IDE/Windows and AHP acceptance remains client-dependent. |
+| [SSH / editor](design/client-and-interactive-access.md) | implemented | Repeatable key/config setup, last-opened `haco open` continuation, pinned portless SSH through ProxyCommand and controller UDS, default VS Code or `--client ssh`; proxy environment is automatic. Missing OpenSSH tools are explicitly refused before grant reservation; setup does not install packages. Other service/init systems and non-root identities remain outside the current contract. Broader IDE/Windows and AHP acceptance remains client-dependent. |
 | [Interactive terminal sizing](design/controller-client-transport.md#interactive-terminal-dimensions) | implemented | Host/Env shells carry initial dimensions and bounded, separately negotiated resize controls; Linux uses a private raw PTY. Component/real-PTY tests cover editing, resize, bytes, exit and restoration. Installed Incus/Windows/WSL acceptance remains pending. |
 | [Ordinary Git](guides/git-workflow.md) | partial | Branch-independent `repo add`, optional Workspace branch selection, sanitized clone/fetch progress on stderr and request-lifetime cancellation. All-head fetch with independent per-ref read checks; one new branch or existing fast-forward push with fixed-content approval. Clone/fetch grants no push authority; main remains reviewable. Exact old/new remote observation reconciles a dispatched push without replay. Fetch reuses verified ancestor history; existing-target push omits the available old history. New-target push reuses one available advertised ancestor through a fresh exact-ref read. Multi-head fetch streams each pack in sequence with bounded buffers and a finite 16 GiB per-pack limit; a final receipt and successful object import are required. LFS/submodules, force/deletion/multi-ref and general recovery remain limited or unsupported. Native authenticated use and large repositories need separate acceptance. |
 | [Policy / configuration](reference/configuration.md) | implemented | Revision-bound inspect/edit, exact request approval and saved scopes. Deny precedes require-approval, then allow. Broader provider/desktop acceptance is separate; failed notification delivery never grants permission. |
@@ -59,14 +59,17 @@ and guest localhost acceptance remain separate. See
 
 ## Verification boundary
 
-Accepted main `c4225460` has [source-bound hosted evidence](status/acceptance-evidence.md#current-practical-acceptance)
+Accepted main `bbffb4b0` has [source-bound hosted evidence](status/acceptance-evidence.md#current-practical-acceptance)
 for fresh default-deny Windows SSH, separate-Environment VS Code use, 20 offline
-command Environments, a 10 GiB Workspace and non-root Docker self-build artifact retention.
-AI inference remains zero. Candidate `4c590e0f` has [scoped native seed/detach passes](status/acceptance-evidence.md#pinned-plugin-detached-native),
-but its 10 GiB snapshot lane failed and the candidate remains unaccepted overall.
-The scoped writer-budget correction requires acceptance of its exact new checked
-source; local tests/review alone do not establish that acceptance. User-PC
-acceptance, same-owner human/AI handover and formal v0.69.0 release remain incomplete.
+command Environments, a 10 GiB Workspace, pinned plugin seed reuse, detached Docker
+workloads and non-root Docker self-build artifact retention. Its #791 candidate
+passed 43 checks/five workflows; main's own push separately passed 32 checks/four
+workflows. AI inference remains zero. Later candidate `10e68c2d` passed all 12
+Windows jobs but [failed storage observation and local-Git cleanup](status/acceptance-evidence.md#local-git-storage-failures):
+40 checks passed and three failed. It does not establish completed Git handover.
+Follow-up fixture corrections still require new-source native acceptance. Earlier
+candidate failures remain recorded. User-PC acceptance, same-owner human/AI
+handover and formal v0.69.0 release remain incomplete.
 
 Implemented: Windows private notification launches own their descendants from
 process creation. Failed readiness releases its launch reservation only after

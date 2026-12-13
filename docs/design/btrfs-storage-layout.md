@@ -204,15 +204,25 @@ volume ownership and exclusive attachment, and pauses only the exact running
 fixture consumers through Incus. Stopped consumers remain stopped. Identity,
 generation, attachment and pause state are checked again before physical reads
 and resume. Unexpected state or failed observation retains the fixture, including
-paused instances, rather than guessing cleanup. Each sampling phase is bounded
-by two minutes and observation commands by one minute. Only the selected 10 GiB
+paused instances, rather than guessing cleanup. The 8 MiB and 1 GiB sampling
+phases keep their two-minute bound. A 10 GiB sampling phase receives two minutes
+per selected area, with at most three areas and a six-minute phase bound; a
+pool-only phase retains two minutes. After the copy-only write, the saved and
+restored areas each contain 10 GiB and the copy contains 20 GiB, so the observer
+must hash 40 GiB rather than fit every area into one file's budget. All full
+hashes, lifecycle locks, ownership checks, pause/read/resume and counters remain
+mandatory and consume that shared phase budget. The enclosing fixture's remaining
+deadline and cancellation always take precedence; no operation is retried.
+Observation commands retain their one-minute limit. Only the selected 10 GiB
 payload's guest `dd` command may use the existing two-minute write-operation
 budget; capacity admission, lifecycle locks and ownership checks consume the
 same parent budget, so the command cannot outlive its remaining time. The 8 MiB
 and 1 GiB writes and other guest commands retain their one-minute limit. Fixed
 payload files must be regular, single-link and exactly the selected size. Hashing streams through a
 small buffer, rejects per-file bounds above 10 GiB and checks cancellation between
-reads. The overall 45-minute fixture, 55-minute test-runner and 65-minute native
+reads. An interrupted read remains a failed, incomplete observation; it is not
+reported as evidence that the payload changed. The overall 45-minute fixture,
+55-minute test-runner and 65-minute native
 job budgets remain unchanged; exceeding a deadline fails the attempt. Nothing modifies
 a backing subvolume, loop device or mount directly.
 

@@ -30,3 +30,39 @@ session. See [daily use](../reference/daily-workflow.md),
 
 `haco open --select` explicitly chooses an existing Environment through the same
 open service and updates last-opened; ordinary open never requires a picker.
+
+## Non-root local Git continuation
+
+The existing Packer native fixture defines a narrower continuation check for
+two sequential CLI actors. It builds a separate custom developer Base through
+normal Packer build/import, using the shipped public recipe plus an explicit
+Git package provisioner. Git is a prerequisite of that custom Base, not an
+addition to the default Base. Only its public Git executable, shell and shared
+libraries form the offline Docker image.
+
+One private Environment has an independently owned OCI Store and Workspace.
+The actors use one exact Docker container as UID/GID 1000, with no network,
+a read-only root filesystem and only a new fixture-owned Workspace subtree
+mounted. No management socket, host home, Git configuration or credentials are
+passed to the workload. Each ordinary `haco exec` finishes before the next begins.
+The actors make an initial local commit, then alternate editing and executing
+small shell tests while retaining the same branch/HEAD, two modified tracked
+files and one untracked file. The repository has no remote; system/global Git
+configuration, hooks, signing and credential helpers are excluded.
+
+Normal `haco env stop` and `haco env start` must retain the canonical Environment,
+Workspace, immutable Base and OCI identities. Docker must remain inactive until
+explicitly started, and the same existing container must be resumed. Before
+another edit, the fixture compares branch/HEAD/dirty status, Git version, bounded
+file hashes, UID/GID 1000 ownership (including local Git config/index), and
+private home/cache sentinels. Ownership uncertainty or any failed check retains
+the fixture; successful cleanup addresses only its exact container and canonical
+resources. The existing per-call and parent deadlines still apply.
+
+Acceptance requires a recorded native result for the exact checked source.
+This check counts one Environment, one Docker container, at most one work
+command at a time and zero AI inferences. It does not establish human VS Code
+editing, Codex authentication/inference, managed checkout access as non-root or
+external Git operations. The managed checkout's root-only `.git/config` and
+Broker permissions remain unchanged; this is a new local repository in an owned
+subtree, not a permission migration for existing user data.

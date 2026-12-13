@@ -27,7 +27,7 @@ doctorは非対応版を報告し、6.0互換はベストエフォートで保�
 | [導入・Host](guides/installation.ja.md) | 実装済み | Ubuntu 26.04以降・専用WSL 2、コントローラー経由のsetup/doctor、永続的な信頼済み`haco-host`。Ubuntuのログインシェルは変更しない。Windowsネイティブの`haco.exe`は未提供。既存の非rootアクセスグループを検証して管理ユーザーに再利用。WindowsパッケージCIで通常入口・native interopの候補版別の証拠あり。広い導入構成は別途確認。 |
 | [リポジトリ・Workspace](guides/git-workflow.ja.md) | 実装済み | ブランチ非依存の登録、独立した管理コピーとcollectionを作成。停止後も排他的リースを保持。独立forkのメンバー選択とcheckout/linked worktree入力を実装。その場でのメンバー編集と準備中断からの一般的な復旧は非対応・未完了。 |
 | [Envの作成・停止・再開・削除](guides/data-lifetime.ja.md) | 実装済み | 管理対象・外部Workspaceから作成、一覧・状態・停止・開始・削除。自動Workspaceと付随StoreはEnvと一緒に削除し、明示Volumeと旧独立管理データは保持。所有状態が不明なら解放を拒否。`switch-base`は無効・保留。 |
-| [SSH・エディター](design/client-and-interactive-access.md) | 実装済み | 鍵・設定を再利用するセットアップ、`haco open`で最後に開いたEnvironmentを再開、鍵を固定したProxyCommand／controller UDS経由のポート不要SSH。既定はVS Code、`--client ssh`でシェル。プロキシ変数は自動設定。広範なIDE・Windows・AHPの確認はクライアント依存。 |
+| [SSH・エディター](design/client-and-interactive-access.md) | 実装済み | 鍵・設定を再利用するセットアップ、`haco open`で最後に開いたEnvironmentを再開、鍵を固定したProxyCommand／controller UDS経由のポート不要SSH。既定はVS Code、`--client ssh`でシェル。プロキシ変数は自動設定。OpenSSHツール不足はgrant予約前に明示的に拒否し、設定時のパッケージ導入はしない。別のservice名・init system・非root identityは現契約の対象外。広範なIDE・Windows・AHPの確認はクライアント依存。 |
 | [対話端末の画面サイズ](design/controller-client-transport.ja.md#対話端末の画面サイズ) | 実装済み | Host・Envのシェルで初期サイズを渡し、別途合意した制限付きのサイズ変更要求を送信。Linuxでは専用のraw PTYを使用。構成要素・実PTY試験で編集、サイズ変更、バイト保持、終了、端末復元を確認。導入済みIncus・Windows・WSLの実機確認は未完了。 |
 | [通常のGit操作](guides/git-workflow.ja.md) | 部分実装 | ブランチ非依存の`repo add`、Workspace初期ブランチの選択、秘密情報を除くclone/fetch進捗のstderr表示、要求の終了に連動したキャンセル。全head取得と各refの独立した読み取り確認、新規ブランチ一つまたは既存fast-forwardの内容固定push承認。clone/fetchはpush許可を与えず、mainへの承認を維持。送信済みpushは正確なold/newとリモート観測を照合し、自動再送しない。fetchは検証した祖先履歴を再利用し、既存targetへのpushは手元にある旧履歴を省く。新規targetも正確なrefの新しい読み取り判断を通して利用可能な公開済み祖先を再利用する。複数headのfetchは上限付きのバッファで個々のpackを順番に転送・取り込みする。1 packは16 GiBまでで、最終の完了証明と取り込み成功を要求する。LFS/submodule、force・削除・複数ref、不明結果からの一般的な復旧は制限または非対応。認証付き実機利用と巨大レポは別途受入が必要。 |
 | [ポリシー・設定](reference/configuration.ja.md) | 実装済み | revision付きの参照・編集、要求単位の承認と範囲の保存。deny、require-approval、allowの順で優先。プロバイダー・デスクトップの広い検証は別途必要。通知失敗で権限は付与されない。 |
@@ -62,13 +62,16 @@ Physical Host のループバック拒否、DNS の固定、Environment 内の l
 
 ## 確認の境界
 
-受入済みmain `c4225460`には、新規default-denyでのWindows SSH、別Environmentでの
-VS Code、20環境のオフラインコマンド、10 GiB Workspace、非root Dockerでの自己ビルド成果物保持の
+受入済みmain `bbffb4b0`には、新規default-denyでのWindows SSH、別Environmentでの
+VS Code、20環境のオフラインコマンド、10 GiB Workspace、固定plugin seed再利用、
+Docker detach、非root Dockerでの自己ビルド成果物保持の
 [source付きhosted検証証拠](status/acceptance-evidence.ja.md#current-practical-acceptance)があります。
-AI推論は0件です。候補`4c590e0f`では[seed・detachの限定した実機経路が成功](status/acceptance-evidence.ja.md#pinned-plugin-detached-native)しましたが、
-10 GiB snapshot試験が失敗し、候補全体は未受入です。writerの時間枠修正は新しいchecked sourceの
-受入結果で判断し、局所試験・レビューと実機結果を区別します。本人PCでの受入、同一所有者による
-人間・AI引継ぎ、v0.69.0正式公開は未完了です。
+#791候補は43 check・5 workflow、そのmainへのpushは別に32 check・4 workflowが成功しました。
+AI推論は0件です。後続候補`10e68c2d`はWindows全12 jobが成功した一方、
+[ストレージ観測とローカルGitの後始末が失敗](status/acceptance-evidence.ja.md#local-git-storage-failures)し、
+全checkは40件成功・3件失敗でした。Git引継ぎの完了は示していません。後続のfixture修正は
+新sourceでの実機受入が必要です。以前の候補の失敗も保持します。本人PCでの受入、
+同一所有者による人間・AI引継ぎ、v0.69.0正式公開は未完了です。
 
 実装済み: Windowsの通知用起動は、作成時から子孫プロセスを所有する。
 接続準備に失敗した場合は、終了を確認してから起動排他を解放する。

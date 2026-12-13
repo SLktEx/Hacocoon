@@ -28,6 +28,31 @@ manual WSL startup, another `haco open`, or a Hacocoon-specific VS Code command.
 [Getting started](../guides/getting-started.md) owns first use and
 [Windows SSH](../reference/windows-environment-ssh.md) owns configuration examples.
 
+## Base prerequisites
+
+SSH access requires OpenSSH `sshd` and `ssh-keygen` in the Environment. Fresh
+installation prepares the shipped OpenSSH Image through the existing Base Builder.
+An older raw Image or a custom Base must supply these tools explicitly. SSH setup
+does not install packages or change egress Policy. Prepare the tools in the
+[Base build recipe](packer-base-builds.md) and select the resulting Base for new
+work; selecting a new default does not replace an existing Environment's Base.
+
+Before reserving a grant, the provider performs a read-only guest shell lookup,
+bounded by ten seconds and the caller's deadline. Only a complete zero-exit
+`ready`, `missing-sshd` or `missing-ssh-keygen` receipt is accepted. Confirmed
+absence returns an unsupported-capability error with the Base Builder command;
+transport errors, cancellation, truncated or unknown output are observation
+failures, not proof that the tools are absent. Raw guest output is not returned.
+Lookup uses the same guest command search as preparation and does not execute
+either tool. Local component tests run the actual shell with missing and present
+executables, including paths with spaces and Japanese characters.
+
+This check does not establish that an arbitrary OpenSSH installation is compatible.
+Preparation and restored-identity renewal retain the existing systemd
+`ssh.service` and OpenSSH configuration contract. Other init systems, service
+names and non-root SSH identities remain outside this change. A capability that
+disappears after lookup still fails through ordinary provisioning and revocation.
+
 ## Connection authority
 
 The controller validates the Environment creation ID, Workspace binding, access
