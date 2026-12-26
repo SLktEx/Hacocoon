@@ -92,7 +92,7 @@ func TestRealIncusOwnedVolumeImportE2E(t *testing.T) {
 		t.Fatal(configErr)
 	}
 	remote, ok := config.Remotes[config.DefaultRemote]
-	if !ok || remote.Public || remote.Protocol != "incus" || !strings.HasPrefix(remote.Addr, "unix:") {
+	if !ok || remote.Public || remote.Protocol != "incus" || len(remote.Addrs) != 1 || !strings.HasPrefix(remote.Addrs[0], "unix:") {
 		t.Fatal("requires private local Unix Incus")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
