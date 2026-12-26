@@ -36,7 +36,7 @@ func awsDownloadCommand(ctx context.Context, client awsClient, args []string, ou
 		return 1
 	}
 	if securityUIEnabled() {
-		fmt.Fprintln(diagnostic, "If approval is required, review the notification or use haco approve. The destination is published only after verified completion.")
+		_, _ = fmt.Fprintln(diagnostic, "If approval is required, review the notification or use haco approve. The destination is published only after verified completion.")
 	}
 	if err := saveAWSDownload(ctx, download, spec, flags.Args()[1]); err != nil {
 		fmt.Fprintln(diagnostic, "haco:", err)

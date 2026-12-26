@@ -28,7 +28,17 @@ func TestConfirmationDoesNotReadOpenPipe(t *testing.T) {
 	}
 }
 
+func TestDirectSSHFailureOmitsBrokerInstructions(t *testing.T) {
+	t.Setenv("HACO_SECURITY_UI", "")
+	var out bytes.Buffer
+	dailyFailure(&out, "open", "ssh_connection", "dev", control.NewStatusError("internal", "private"))
+	if strings.Contains(out.String(), "haco approve") || strings.Contains(out.String(), "haco config") {
+		t.Fatal(out.String())
+	}
+}
+
 func TestSSHFailureRoutesToPolicyInspectionWithoutClaimingCause(t *testing.T) {
+	t.Setenv("HACO_SECURITY_UI", "1")
 	var out bytes.Buffer
 	dailyFailure(&out, "open", "ssh_connection", "dev", control.NewStatusError("internal", "SYNTHETIC_PRIVATE_BACKEND"))
 	text := out.String()

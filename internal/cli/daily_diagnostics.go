@@ -19,7 +19,7 @@ func dailyFailure(out io.Writer, operation, stage, name string, err error) int {
 		name = "<name>"
 	}
 	_, _ = fmt.Fprintf(out, cliLanguage().Text("daily.inspect"), name, name)
-	if stage == "ssh_connection" && reason == "failed" {
+	if securityUIEnabled() && stage == "ssh_connection" && reason == "failed" {
 		_, _ = fmt.Fprintln(out, cliLanguage().Text("daily.ssh_policy"))
 	}
 	_, _ = fmt.Fprintln(out, cliLanguage().Text("daily.journal"))

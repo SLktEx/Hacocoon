@@ -67,7 +67,7 @@ func awsCommand(ctx context.Context, client awsClient, args []string, out, diagn
 	}
 
 	if securityUIEnabled() {
-		fmt.Fprintln(diagnostic, "AWS authentication stays in Host. If approval is required, review the notification or use haco approve.")
+		_, _ = fmt.Fprintln(diagnostic, "AWS authentication stays in Host. If approval is required, review the notification or use haco approve.")
 	}
 	result, err := client.ListS3(ctx, spec)
 	if err != nil {

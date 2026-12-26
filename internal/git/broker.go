@@ -76,6 +76,7 @@ type boundServer struct {
 
 type Broker struct {
 	DirectDevelopment bool
+
 	Repositories    *RepositoryService
 	Environments    EnvironmentStore
 	Capabilities    CapabilityService
