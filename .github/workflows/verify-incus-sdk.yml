@@ -1,0 +1,27 @@
+name: Verify Incus SDK v7
+on:
+  pull_request:
+    paths: ['.github/workflows/verify-incus-sdk.yml']
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - run: |
+          export GOTOOLCHAIN=local
+          go mod tidy
+          go mod verify
+          git diff -- go.mod go.sum
+          git hash-object go.mod go.sum
+          go list -m github.com/lxc/incus/v7
+          go build ./...
+          go test ./internal/adapters/incus

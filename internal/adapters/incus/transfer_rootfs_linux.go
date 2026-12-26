@@ -18,8 +18,8 @@ import (
 	"strings"
 
 	"github.com/SLktEx/Hacocoon/internal/core"
-	incusclient "github.com/lxc/incus/v6/client"
-	"github.com/lxc/incus/v6/shared/api"
+	incusclient "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/api"
 	"golang.org/x/sys/unix"
 )
 
@@ -177,9 +177,8 @@ func removeOwnedTransferImage(ctx context.Context, server incusclient.InstanceSe
 }
 
 // Stream the native endpoint using the official client's selected Unix transport.
-// SDK 6.0.5 GetImageFile does not bind downloads to the connection context and
-// opportunistically tries /dev/incus/sock. An explicit request preserves both the
-// selected daemon and cancellation. Never open response-selected filenames.
+// Bind the request explicitly to the selected daemon and cancellation context.
+// Never open response-selected filenames.
 func downloadExportImage(ctx context.Context, server incusclient.InstanceServer, fingerprint, root string, limit int64) (*NativeArchive, error) {
 	if !baseFingerprintPattern.MatchString(fingerprint) {
 		return nil, core.ErrInvalidArgument

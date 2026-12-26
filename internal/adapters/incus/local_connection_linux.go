@@ -5,8 +5,8 @@ package incus
 import (
 	"context"
 	"github.com/SLktEx/Hacocoon/internal/core"
-	incusclient "github.com/lxc/incus/v6/client"
-	"github.com/lxc/incus/v6/shared/cliconfig"
+	incusclient "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/cliconfig"
 	"net/http"
 	"strings"
 )

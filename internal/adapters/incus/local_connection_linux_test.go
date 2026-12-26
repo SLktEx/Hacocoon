@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/SLktEx/Hacocoon/internal/core"
-	"github.com/lxc/incus/v6/shared/cliconfig"
+	"github.com/lxc/incus/v7/shared/cliconfig"
 )
 
 func TestLocalDaemonConnectHonorsSelectedRemote(t *testing.T) {
