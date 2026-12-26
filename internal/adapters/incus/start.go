@@ -46,7 +46,7 @@ func (p *SandboxProvider) startEnvironment(ctx context.Context, ref string, bind
 	if err := p.verifyEnvironmentResources(ctx, ref, binding, status.State); err != nil {
 		return err
 	}
-	owner, err := p.runner.Run(ctx, "incus", "network", "get", environmentBridgeName(ref), environmentNetworkOwnerKey, "--project", sandboxBridgeResourceProject)
+	owner, err := p.runner.Run(ctx, "incus", "network", "get", p.bridgeName(ref), environmentNetworkOwnerKey, "--project", sandboxBridgeResourceProject)
 	if err != nil {
 		return err
 	}
