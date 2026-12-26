@@ -116,7 +116,7 @@ func environmentNetworkAttachment(args []string) (string, bool) {
 }
 
 func isEnvironmentBridge(name string) bool {
-	return strings.HasPrefix(name, sandboxRoutedHostPrefix) && len(name) > len(sandboxRoutedHostPrefix)
+	return (strings.HasPrefix(name, sandboxRoutedHostPrefix) || strings.HasPrefix(name, developmentBridgePrefix)) && len(name) > len(sandboxRoutedHostPrefix)
 }
 
 func incusProjectArg(args []string) string {
