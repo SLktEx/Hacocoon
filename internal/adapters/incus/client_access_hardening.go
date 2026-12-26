@@ -86,7 +86,11 @@ func (r *Runtime) PrepareSSHAccess(ctx context.Context, ref string, req core.SSH
 		return core.ClientConnection{}, err
 	}
 	marker := "haco:" + id
-	if _, err := r.runner.Run(ctx, "incus", "exec", ref, "--project", r.project, "--", "sh", "-ceu", managedSSHProvisionScript, "haco-ssh", req.PublicKey, marker, managedSSHProxySettings()); err != nil {
+	proxySettings := managedSSHProxySettings()
+	if r.directDevelopment {
+		proxySettings = ""
+	}
+	if _, err := r.runner.Run(ctx, "incus", "exec", ref, "--project", r.project, "--", "sh", "-ceu", managedSSHProvisionScript, "haco-ssh", req.PublicKey, marker, proxySettings); err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.cleanupTimeout)
 		defer cancel()
 		cleanupErr := r.RevokeSSHAccess(cleanupCtx, ref, id)
