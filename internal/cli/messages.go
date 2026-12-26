@@ -62,10 +62,7 @@ func writeLocalizedHelp(out io.Writer, language cliui.Language) {
 	} {
 		if !securityUIEnabled() {
 			switch command.name {
-			case "network", "config", "approve", "git":
-				continue
-			case "aws":
-				_, _ = fmt.Fprintln(out, "  aws         S3")
+			case "network", "config", "approve", "git", "aws":
 				continue
 			}
 		}
