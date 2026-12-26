@@ -196,7 +196,7 @@ The helper archives Git-tracked files from the exact checkout commit, excluding
 `.git` and untracked files. It vendors the recorded public Go dependencies through
 the public Go proxy/checksum service using the installed Go tool and a private,
 credential-free environment; replacements, exclusions and changed dependency
-locks are refused. The Linux/amd64 Go 1.26.7 distribution is fetched from its
+locks are refused. The Linux/amd64 Go 1.26.12 distribution is fetched from its
 official URL and checked against its fixed SHA-256. No Host home, Git config,
 credential store or build cache is copied. Links, sparse/special files and unsafe
 archive paths are refused; each archive is at most 128 MiB, at most 50,000 entries

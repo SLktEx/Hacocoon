@@ -40,7 +40,7 @@ class ContractTests(unittest.TestCase):
             source.replace("    if: ${{ !cancelled() }}", "    if: always()"),
             source.replace("      - main", "      - main\n      - '!main'"),
             source.replace("check-latest: false", "check-latest: true"),
-            source.replace("go-version: 1.27.0", "go-version: 1.27.x"),
+            source.replace("go-version: 1.27.5", "go-version: 1.27.x"),
             source.replace("[product] Exercise installed product CLI lifecycle", "removed product lifecycle"),
             source.replace('      - name: "[product] Exercise installed product CLI lifecycle"', '      - name: "[product] Exercise installed product CLI lifecycle"\n        if: false'),
             source.replace("run: python3 tools/ci_history.py --gate", "if: false\n        run: python3 tools/ci_history.py --gate"),

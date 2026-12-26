@@ -20,7 +20,7 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/core"
 )
 
-const selfBuildGoSHA256 = "ffb5f8de10c62550dfddab66b36b57030721e0a44a3218e9e1181d7b59f121ca"
+const selfBuildGoSHA256 = "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
 const selfBuildArchiveLimit int64 = 128 << 20
 
 var selfBuildCommitPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
@@ -80,7 +80,7 @@ func decodeSelfBuildInputs(data []byte) (selfBuildInputs, error) {
 	var inputs selfBuildInputs
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	decoder.DisallowUnknownFields()
-	if len(data) > 4096 || decoder.Decode(&inputs) != nil || decoder.Decode(new(any)) != io.EOF || inputs.Version != 1 || inputs.GoVersion != "1.26.7" || !selfBuildCommitPattern.MatchString(inputs.SourceCommit) || len(inputs.Files) != 3 {
+	if len(data) > 4096 || decoder.Decode(&inputs) != nil || decoder.Decode(new(any)) != io.EOF || inputs.Version != 1 || inputs.GoVersion != "1.26.12" || !selfBuildCommitPattern.MatchString(inputs.SourceCommit) || len(inputs.Files) != 3 {
 		return inputs, core.ErrInvalidArgument
 	}
 	for _, name := range []string{"source.tar", "vendor.tar", "go.tar.gz"} {
@@ -223,7 +223,7 @@ test "$uid" = 1000
 '`
 
 func TestSelfBuildInputManifest(t *testing.T) {
-	valid := selfBuildInputs{Version: 1, SourceCommit: strings.Repeat("a", 40), GoVersion: "1.26.7", Files: map[string]selfBuildFile{
+	valid := selfBuildInputs{Version: 1, SourceCommit: strings.Repeat("a", 40), GoVersion: "1.26.12", Files: map[string]selfBuildFile{
 		"source.tar": {Bytes: 1, SHA256: strings.Repeat("a", 64)},
 		"vendor.tar": {Bytes: 1, SHA256: strings.Repeat("b", 64)},
 		"go.tar.gz":  {Bytes: 1, SHA256: selfBuildGoSHA256},
@@ -240,7 +240,7 @@ func TestSelfBuildInputManifest(t *testing.T) {
 		"sdk":          strings.Replace(string(encoded), selfBuildGoSHA256, strings.Repeat("f", 64), 1),
 		"revision":     strings.Replace(string(encoded), strings.Repeat("a", 40), "invalid", 1),
 		"version":      strings.Replace(string(encoded), `"version":1`, `"version":2`, 1),
-		"distribution": strings.Replace(string(encoded), "1.26.7", "1.27.0", 1),
+		"distribution": strings.Replace(string(encoded), "1.26.12", "1.27.5", 1),
 		"zero size":    strings.Replace(string(encoded), `"bytes":1`, `"bytes":0`, 1),
 		"oversize":     strings.Replace(string(encoded), `"bytes":1`, `"bytes":134217729`, 1),
 		"filename":     strings.Replace(string(encoded), "source.tar", "../source.tar", 1),
