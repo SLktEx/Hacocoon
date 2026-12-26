@@ -30,7 +30,9 @@ func TestLocalDaemonConnectHonorsSelectedRemote(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			config := cliconfig.NewConfig(t.TempDir(), true)
 			config.DefaultRemote = scenario.selected
-			config.Remotes["fixture"] = scenario.remote
+			if scenario.selected == "fixture" {
+				config.Remotes["fixture"] = scenario.remote
+			}
 			if err := config.SaveConfig(filepath.Join(config.ConfigDir, "config.yml")); err != nil {
 				t.Fatal(err)
 			}
