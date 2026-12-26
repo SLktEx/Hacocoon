@@ -22,8 +22,12 @@ func localDaemonConnect(project string) (localIncusConnect, error) {
 		return nil, err
 	}
 	remote, ok := config.Remotes[config.DefaultRemote]
-	socket, unixRemote := strings.CutPrefix(remote.Addr, "unix:")
-	if !ok || remote.Public || remote.Protocol != "incus" || !unixRemote {
+	// Native transfers must target one unambiguous local daemon.
+	if !ok || remote.Public || remote.Protocol != "incus" || len(remote.Addrs) != 1 {
+		return nil, core.ErrUnsupported
+	}
+	socket, unixRemote := strings.CutPrefix(remote.Addrs[0], "unix:")
+	if !unixRemote {
 		return nil, core.ErrUnsupported
 	}
 	socket = strings.TrimPrefix(socket, "//")
