@@ -1,5 +1,11 @@
 # 承認方針の設定
 
+## 開発時の承認モード
+
+ホストの `haco config --edit` で `policy` 内に `"approval_mode": "interactive"` を追加すると、次のリクエストから従来の承認待ちに戻ります。手動確認には `haco approve --list` と `haco approve` を使います。通知の表示は別設定です。
+
+省略時または `"development"` では、既存設定を含め、ルールと保存済み判断の優先順位を解決した結果が `require-approval` なら自動で許可します。既定値が `require-approval` の場合、該当ルールがない操作も対象です。Git push、ネットワーク、AWS も対象になるため、対象範囲を確認してください。拒否、設定ファイル欠落時の拒否、実行直前の再評価、監査は維持します。個別の自動判断は保存しません。すでに待機中の要求は自動処理しません。
+
 エディタ設定とExtensionは[Experimental VS Code設定](experimental-vscode.ja.md)を参照してください。
 
 状態: **実装済み。導入済み環境の設定往復は 2584ec6 で成功しました。**
