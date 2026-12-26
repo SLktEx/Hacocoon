@@ -223,7 +223,12 @@ func (b *RepositoryBackend) RunGit(ctx context.Context, request gitadapter.Agent
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "incus", "exec", trustedHostName, "--project", b.Runtime.project, "--", "/usr/local/bin/haco", "_git-agent")
+	args := []string{"exec", trustedHostName, "--project", b.Runtime.project}
+	if b.Runtime.directDevelopment && request.Operation == "workspace" {
+		args = append(args, "--env", "HACO_DIRECT_ORIGIN=1")
+	}
+	args = append(args, "--", "/usr/local/bin/haco", "_git-agent")
+	cmd := exec.CommandContext(ctx, "incus", args...)
 	return runGitAgentCommand(ctx, cancel, cmd, input, request.PackOutput)
 }
 
