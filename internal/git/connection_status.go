@@ -25,7 +25,7 @@ func (b *Broker) ConnectionStatus(ctx context.Context, name string) (ConnectionS
 	if err != nil {
 		return ConnectionStatus{}, err
 	}
-	if !strings.HasPrefix(env.Workspace.Path, "managed:") {
+	if b.DirectDevelopment || !strings.HasPrefix(env.Workspace.Path, "managed:") {
 		return ConnectionStatus{}, nil
 	}
 	bound, err := b.connectionBinding(ctx, name)
