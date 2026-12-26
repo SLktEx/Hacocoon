@@ -162,7 +162,7 @@ func local(ctx context.Context, approval capabilityapp.ApprovalProvider) (*App, 
 	gitBroker := gitrepo.NewBroker(repositories, store, filepath.Join(root, "run", "git"))
 	bindingStore := agenthostapp.NewJSONBindingStore(filepath.Join(stateDir, "agent-bindings.json"))
 	auditPath := filepath.Join(root, "audit", "capabilities.jsonl")
-	policy := capabilityapp.NewFilePolicyEvaluator(filepath.Join(root, "policy.json"))
+	policy := capabilityapp.NewHostPolicyEvaluator(filepath.Join(root, "policy.json"))
 	audit := capabilityapp.NewJSONLAudit(auditPath)
 	gitBroker.PushAudit = audit
 	gitBroker.AuditHistory = eventsapp.New(auditPath)
