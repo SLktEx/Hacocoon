@@ -47,6 +47,11 @@
         }
       }
     },
+    "menus": {
+      "commandPalette": [
+        { "command": "hacocoon.reviewPending", "when": "hacocoon.securityUI" }
+      ]
+    },
     "commands": [
       {
         "command": "hacocoon.reviewPending",
