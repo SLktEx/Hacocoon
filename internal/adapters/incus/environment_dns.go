@@ -3,6 +3,7 @@ package incus
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -24,7 +25,7 @@ func (r *Runtime) ConfigureEnvironmentDNS(source string) error {
 }
 
 func (r *Runtime) provisionEnvironmentDNS(ctx context.Context, ref string) error {
-	if r.environmentDNS == "" {
+	if r.environmentDNS == "" && !r.directDevelopment {
 		return nil
 	}
 	if err := validateManagedInstanceRef(ref); err != nil {
@@ -50,6 +51,21 @@ func (r *Runtime) provisionEnvironmentDNS(ctx context.Context, ref string) error
 			return fmt.Errorf("disable Environment name resolution: %w", core.ErrRuntimeUnavailable)
 		}
 		return nil
+	}
+	if r.directDevelopment {
+		// Restored images may retain a loopback-only managed resolver. Use
+		// the guest's dedicated Incus bridge address, never host resolv.conf.
+		address, err := r.runner.Run(ctx, "incus", "network", "get", r.bridgeName(ref), "ipv4.address", "--project", sandboxBridgeResourceProject)
+		if err != nil || address.StdoutTruncated {
+			return core.ErrRuntimeUnavailable
+		}
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(address.Stdout))
+		if err != nil || !prefix.Addr().Is4() {
+			return core.ErrIncompatibleState
+		}
+		script := environmentDNSDisable + "printf 'nameserver %s\\n' \"$1\" > /etc/resolv.conf\n"
+		_, err = r.runner.Run(ctx, "incus", "exec", ref, "--project", r.project, "--", "/bin/sh", "-ec", script, "haco-dns", prefix.Addr().String())
+		return err
 	}
 	source, digest, err := trustedClientSource(r.environmentDNS)
 	if err != nil {
