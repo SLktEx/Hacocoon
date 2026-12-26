@@ -5,8 +5,8 @@ package incus
 import (
 	"context"
 	"github.com/SLktEx/Hacocoon/internal/core"
-	incusclient "github.com/lxc/incus/v6/client"
-	"github.com/lxc/incus/v6/shared/cliconfig"
+	incusclient "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/cliconfig"
 	"net/http"
 	"strings"
 )
@@ -22,8 +22,12 @@ func localDaemonConnect(project string) (localIncusConnect, error) {
 		return nil, err
 	}
 	remote, ok := config.Remotes[config.DefaultRemote]
-	socket, unixRemote := strings.CutPrefix(remote.Addr, "unix:")
-	if !ok || remote.Public || remote.Protocol != "incus" || !unixRemote {
+	// Native transfers must target one unambiguous local daemon.
+	if !ok || remote.Public || remote.Protocol != "incus" || len(remote.Addrs) != 1 {
+		return nil, core.ErrUnsupported
+	}
+	socket, unixRemote := strings.CutPrefix(remote.Addrs[0], "unix:")
+	if !unixRemote {
 		return nil, core.ErrUnsupported
 	}
 	socket = strings.TrimPrefix(socket, "//")
