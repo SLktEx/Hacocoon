@@ -35,7 +35,7 @@ func diagnosticFixture(t *testing.T, name string, args []string) host.Result {
 	}
 	switch {
 	case reflect.DeepEqual(args, []string{"query", "/1.0"}):
-		return jsonResult(map[string]any{"api_version": "1.0", "auth": "trusted", "environment": map[string]string{"server_version": "7.0.1"}})
+		return jsonResult(map[string]any{"api_version": "1.0", "auth": "trusted", "environment": map[string]string{"server_version": "7.0.2"}})
 	case reflect.DeepEqual(args, []string{"storage", "list", "--project", "default", "--format", "json"}):
 		return jsonResult([]any{map[string]any{"name": diagnosticStorage.Name, "driver": "btrfs", "status": "Created", "config": map[string]string{"btrfs.mount_options": diagnosticStorage.MountOptions, "source": diagnosticBackingFile}}})
 	case reflect.DeepEqual(args, []string{"query", "/1.0/instances/haco-host?project=hacocoon"}):
@@ -82,7 +82,7 @@ func TestHostDiagnosticsReadOnlyAndBounded(t *testing.T) {
 }
 
 func TestHostDiagnosticsAcceptLTSPatchUpdates(t *testing.T) {
-	for _, version := range []string{"7.0.1", "7.0.9", "7.0.99"} {
+	for _, version := range []string{"7.0.2", "7.0.9", "7.0.10", "7.0.99"} {
 		t.Run(version, func(t *testing.T) {
 			runner := &fakeRunner{run: func(_ context.Context, _ int, name string, args []string) (host.Result, error) {
 				if name == "incus" && reflect.DeepEqual(args, []string{"query", "/1.0"}) {
@@ -99,7 +99,7 @@ func TestHostDiagnosticsAcceptLTSPatchUpdates(t *testing.T) {
 }
 
 func TestHostDiagnosticsRejectUnsupportedOrUntrustedVersionBeforeOtherProbes(t *testing.T) {
-	for _, version := range []string{"6.0.5", "7.0.0", "7.1.0", "8.0.1", "", "7.0.1-dev", "7.0.1\n7.0.2", "\x1b[31m7.0.1", strings.Repeat("7", 200)} {
+	for _, version := range []string{"6.0.5", "7.0.0", "7.0.1", "7.1.0", "8.0.1", "", "7.0.1-dev", "7.0.1\n7.0.2", "\x1b[31m7.0.1", strings.Repeat("7", 200)} {
 		t.Run(version, func(t *testing.T) {
 			runner := &fakeRunner{run: func(_ context.Context, _ int, name string, args []string) (host.Result, error) {
 				if name != "incus" || !reflect.DeepEqual(args, []string{"query", "/1.0"}) {

@@ -58,7 +58,7 @@ package mutation or failed test is automatically replayed.
 
 Implemented: Ubuntu/WSL installation and both dedicated Incus CI setup paths
 share `install/incus-lts.sh`. The supported server is Incus 7.0 LTS
-(`>= 7.0.1`, `< 7.1`). The helper verifies the pinned Zabbly primary key, rejects
+(`>= 7.0.2`, `< 7.1`). The helper verifies the pinned Zabbly primary key, rejects
 additional keys, and selects the latest available 7.0.x package from its signed
 `lts-7.0` repository. Persistent APT preferences retain the series without
 freezing a patch. Newer installed series require explicit migration and are

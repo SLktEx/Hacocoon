@@ -76,7 +76,7 @@ lookup, not all dependency-network failures, and does not establish the cause of
 earlier unclassified initialization failures.
 
 Host setup uses the shared signed Incus LTS installer inside `haco-host`: 7.0.x,
-minimum 7.0.1, with ordinary patch updates and no automatic downgrade from newer
+minimum 7.0.2, with ordinary patch updates and no automatic downgrade from newer
 series. Existing incompatible or foreign nested storage is refused without deletion.
 Python, package tooling and Incus are Host tooling, not build-target prerequisites.
 

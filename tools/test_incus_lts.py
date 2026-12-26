@@ -94,7 +94,7 @@ sys.exit(int(os.environ['QUERY_STATUS']))
         responses = ['', 'private-backend-data', '{', 'null', '[]', '{}',
                      '{"environment": null}', '{"environment": []}', '{"environment": {}}']
         responses += [json.dumps({'environment': {'server_version': version}})
-                      for version in (None, True, 7.0, [], {}, '', '6.0.5', '7.0.0', '7.1.0',
+                      for version in (None, True, 7.0, [], {}, '', '6.0.5', '7.0.0', '7.0.1', '7.1.0',
                                       '7.0.1-rc1', '--help', '7.0.1\n', '7.0.1\r',
                                       '\x1bprivate-backend-data', '7.0.' + '1' * 33)]
         for response in responses:
@@ -106,7 +106,7 @@ sys.exit(int(os.environ['QUERY_STATUS']))
                 self.assertNotIn('Traceback', result.stderr)
 
     def test_failed_query_cannot_succeed_with_valid_version_json(self):
-        result = self.verify_server('{"environment":{"server_version":"7.0.1"}}', status=42)
+        result = self.verify_server('{"environment":{"server_version":"7.0.2"}}', status=42)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, '')
         self.assertNotIn('private-backend', result.stderr)
@@ -222,6 +222,7 @@ elif name not in ('apt-get', 'install'): sys.exit(99)
     def test_wrong_series_or_source_never_installs(self):
         for packages in ('', f'incus-base | 1:7.1.0-1 | {SOURCE} resolute/main amd64 Packages',
                          f'incus-base | 1:7.0.0-1 | {SOURCE} resolute/main amd64 Packages',
+                         f'incus-base | 1:7.0.1-1 | {SOURCE} resolute/main amd64 Packages',
                          f'incus-base | --force-yes | {SOURCE} resolute/main amd64 Packages',
                          f'incus-base | 1:7.0.9-1 | {SOURCE}.invalid resolute/main amd64 Packages'):
             result, trace, _ = self.install(packages=packages)
@@ -236,7 +237,7 @@ elif name not in ('apt-get', 'install'): sys.exit(99)
                 self.assertFalse(any(name in ('curl', 'install', 'apt-get') for name, _ in trace))
 
     def test_server_version_is_bounded_and_fails_closed(self):
-        for version, accepted in [('7.0.1', True), ('7.0.99', True), ('6.0.5', False), ('7.0.0', False),
+        for version, accepted in [('7.0.1', False), ('7.0.2', True), ('7.0.10', True), ('7.0.99', True), ('6.0.5', False), ('7.0.0', False),
                                   ('7.1.0', False), ('7.0.1-rc1', False), ('', False), ('--help', False),
                                   ('7.0.1\n7.0.2', False), ('\x1b[31m7.0.1', False)]:
             result = subprocess.run(['sh', str(HELPER), 'verify-version', version], capture_output=True, text=True)

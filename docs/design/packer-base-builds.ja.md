@@ -73,7 +73,7 @@ seedを持たない旧Hostでは `init` で拒否し、次の明示的な新buil
 解消するものではなく、過去の分類できなかった初期化失敗の原因も確定しません。
 
 IncusはPhysical Hostと共通の署名検証付きLTS installerをHost内で実行します。
-対象は7.0.x、最低7.0.1で、通常のpatch更新を追い、新しい系列から自動降格しません。
+対象は7.0.x、最低7.0.2で、通常のpatch更新を追い、新しい系列から自動降格しません。
 所有者不明・非互換のnested storageは削除せず拒否します。
 Pythonやpackage管理、IncusはHost側の依存で、ビルド対象Baseの前提ではありません。
 
