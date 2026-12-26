@@ -19,6 +19,9 @@ func cliMessage(id string, args ...any) string {
 	return cliLanguage().Format(id, args...)
 }
 
+// Only affects presentation. Explicit commands and authorization are unchanged.
+func securityUIEnabled() bool { return os.Getenv("HACO_SECURITY_UI") == "1" }
+
 func writeLocalizedHelp(out io.Writer, language cliui.Language) {
 	_, _ = fmt.Fprintln(out, "Hacocoon")
 	_, _ = fmt.Fprintln(out)
@@ -57,6 +60,15 @@ func writeLocalizedHelp(out io.Writer, language cliui.Language) {
 		{"help", "help.help"},
 		{"version", "help.version"},
 	} {
+		if !securityUIEnabled() {
+			switch command.name {
+			case "network", "config", "approve", "git":
+				continue
+			case "aws":
+				_, _ = fmt.Fprintln(out, "  aws         S3")
+				continue
+			}
+		}
 		_, _ = fmt.Fprint(out, cliui.HelpLines(fmt.Sprintf("  %-11s ", command.name), language.Text(command.message), 60))
 	}
 	_, _ = fmt.Fprintln(out)
