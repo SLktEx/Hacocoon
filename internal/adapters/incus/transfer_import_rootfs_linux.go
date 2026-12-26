@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/SLktEx/Hacocoon/internal/core"
-	"github.com/lxc/incus/v6/shared/osarch"
+	"github.com/lxc/incus/v7/shared/osarch"
 	"gopkg.in/yaml.v2"
 )
 

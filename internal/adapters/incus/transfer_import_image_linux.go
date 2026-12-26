@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/SLktEx/Hacocoon/internal/core"
-	"github.com/lxc/incus/v6/shared/api"
+	"github.com/lxc/incus/v7/shared/api"
 )
 
 // WithImportedRootfs owns a temporary native image for a synchronous consumer.
@@ -89,7 +89,7 @@ func (r *Runtime) withImportedRootfs(ctx context.Context, source io.ReadSeeker, 
 		return err
 	}
 	attempted = true
-	// SDK 6.0.5 CreateImage's upload request lacks its connection context.
+	// Ensure cancellation also interrupts uploads on the underlying connection.
 	// RawOperation streams the same native endpoint with that context retained.
 	op, _, err := server.RawOperation("POST", "/images", archive.Reader(), "")
 	if err != nil {
