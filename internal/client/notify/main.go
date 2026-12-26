@@ -191,7 +191,7 @@ func (p notifierPrograms) nativeCommand(ctx context.Context, args []string) erro
 	}
 	// Consume events even when muted so old notices are not replayed later.
 	if os.Getenv("HACO_SECURITY_UI") != "1" {
-		switch *backend {
+		switch strings.ToLower(strings.TrimSpace(*backend)) {
 		case "auto", "windows", "linux":
 			return runNativeWithStart(ctx, reader, silentNotifier{}, *statePath, *poll, *once, *includeCompleted, *fromNow)
 		}
