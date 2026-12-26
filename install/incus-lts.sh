@@ -3,7 +3,7 @@
 set -eu
 
 INCUS_LTS_SERIES=7.0
-INCUS_LTS_MINIMUM=7.0.1
+INCUS_LTS_MINIMUM=7.0.2
 INCUS_LTS_LIMIT=7.1
 INCUS_PACKAGE_URI=https://pkgs.zabbly.com/incus/lts-7.0
 INCUS_SIGNING_FPR=4EFC590696CB15B87C73A3AD82CC8797C838DCFD
@@ -17,7 +17,7 @@ verify_version() {
     fail 'cannot verify the Incus server version; expected a numeric release version'
   dpkg --compare-versions "$1" ge "$INCUS_LTS_MINIMUM" &&
     dpkg --compare-versions "$1" lt "$INCUS_LTS_LIMIT" ||
-    fail "unsupported Incus $1; install the current 7.0 LTS package (>= 7.0.1, < 7.1)"
+    fail "unsupported Incus $1; install the current 7.0 LTS package (>= 7.0.2, < 7.1)"
   printf 'Incus %s: supported 7.0 LTS server\n' "$1"
 }
 
@@ -113,7 +113,7 @@ EOF
   selected=''
   for version in $versions; do
     printf '%s\n' "$version" | grep -Eq '^1:7\.0\.[0-9]+-[0-9A-Za-z.+~_-]+$' || continue
-    dpkg --compare-versions "$version" ge 1:7.0.1 || continue
+    dpkg --compare-versions "$version" ge 1:7.0.2 || continue
     dpkg --compare-versions "$version" lt 1:7.1 || continue
     if [ -z "$selected" ] || dpkg --compare-versions "$version" gt "$selected"; then selected="$version"; fi
   done

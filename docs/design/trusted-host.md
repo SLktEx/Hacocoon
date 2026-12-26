@@ -1,6 +1,6 @@
 # Trusted `haco-host`
 
-The supported Incus baseline is 7.0 LTS (`>= 7.0.1`, `< 7.1`). Ubuntu/WSL
+The supported Incus baseline is 7.0 LTS (`>= 7.0.2`, `< 7.1`). Ubuntu/WSL
 installation uses the shared signed LTS source and follows 7.0.x patches;
 `haco doctor` refuses unsupported or unverifiable server versions before
 dependent probes. Existing 6.0 fallbacks remain best effort. See the

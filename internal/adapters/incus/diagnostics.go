@@ -14,7 +14,7 @@ import (
 const trustedNetworkStartupProbe = "until systemctl is-active --quiet systemd-resolved.service && ip -4 route show default | grep -q '^default '; do sleep 0.1; done"
 
 var incusReleaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-var supportedIncusLTSVersion = regexp.MustCompile(`^7\.0\.[1-9][0-9]*$`)
+var supportedIncusLTSVersion = regexp.MustCompile(`^7\.0\.([2-9]|[1-9][0-9]+)$`)
 
 // DiagnoseHost observes the configured installation. It deliberately never
 // calls Prepare, defaultRootPool (a lazy creator), EnsureTrustedHost, or a
@@ -67,7 +67,7 @@ func (r *Runtime) DiagnoseHost(ctx context.Context, storage BtrfsLoopPoolSpec) (
 	if len(serverVersion) > 32 || !incusReleaseVersion.MatchString(serverVersion) {
 		report.Checks[0].Status = diagnostics.Failed
 		report.Checks[0].Summary = "Cannot verify the Incus server release version"
-		report.Checks[0].Action = "Inspect Incus on the Physical Host; the supported baseline is 7.0 LTS (>= 7.0.1, < 7.1)"
+		report.Checks[0].Action = "Inspect Incus on the Physical Host; the supported baseline is 7.0 LTS (>= 7.0.2, < 7.1)"
 		return report, nil
 	}
 	if !supportedIncusLTSVersion.MatchString(serverVersion) {
