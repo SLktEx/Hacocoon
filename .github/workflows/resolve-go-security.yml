@@ -1,7 +1,7 @@
 name: Resolve Go security patches
 on:
-  push:
-    branches: [security/verify-go-modules-20261227]
+  pull_request:
+    paths: ['.github/workflows/resolve-go-security.yml']
 permissions:
   contents: read
 jobs:
