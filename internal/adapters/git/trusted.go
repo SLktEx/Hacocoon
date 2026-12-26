@@ -87,8 +87,15 @@ func RunAgent(ctx context.Context, req AgentRequest, repos, workspaces string) (
 		}
 		workspace := filepath.Join(workspaces, req.Workspace)
 		// This is a fresh owned copy, before any Environment can write it. Keep
-		// only local Git data and the non-authorizing helper URL in its config.
-		config := "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[remote \"origin\"]\n\turl = haco://" + req.Repository + "\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"" + req.Branch + "\"]\n\tremote = origin\n\tmerge = " + ref + "\n"
+		// credentials and host-local paths out of the guest.
+		origin := "haco://" + req.Repository
+		if os.Getenv("HACO_DIRECT_ORIGIN") == "1" {
+			if !strings.HasPrefix(req.Remote, "https://github.com/") {
+				return Response{}, fmt.Errorf("direct workspace requires a GitHub HTTPS remote")
+			}
+			origin = req.Remote
+		}
+		config := "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[remote \"origin\"]\n\turl = " + origin + "\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"" + req.Branch + "\"]\n\tremote = origin\n\tmerge = " + ref + "\n"
 		info, err := os.Lstat(filepath.Join(workspace, ".git"))
 		if err != nil || !info.IsDir() {
 			return Response{}, fmt.Errorf("Workspace must have its own .git directory")
