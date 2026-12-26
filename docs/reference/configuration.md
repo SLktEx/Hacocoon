@@ -1,5 +1,11 @@
 # Approval configuration
 
+## Development approval mode
+
+On the trusted Host, use `haco config --edit` and set `"approval_mode": "interactive"` inside `policy` to restore review for subsequent requests. Use `haco approve --list` and `haco approve` for manual review. Notification visibility is separate.
+
+Omitting the field or selecting `"development"` automatically allows the effective `require-approval` decision after rule precedence, including existing saved choices and a require-approval fallback. Review the scope before upgrading, especially for Git pushes, network access and AWS. Denials, missing-file denial, audit and pre-execution rechecks remain in force. Automatic decisions do not write saved choices or resolve already queued requests.
+
 For optional editor settings and extensions, see
 [Experimental VS Code configuration](experimental-vscode.md).
 
