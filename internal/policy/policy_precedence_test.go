@@ -62,3 +62,51 @@ func TestExplicitAllowStillOverridesDefaultDeny(t *testing.T) {
 		}
 	}
 }
+
+func TestHostApprovalModeReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy.json")
+	host := NewHostPolicyEvaluator(path)
+	req := core.CapabilityRequest{Capability: "local.echo", Action: "echo", Resource: "target", Environment: "dev"}
+	check := func(want core.PolicyDecision) {
+		t.Helper()
+		got, err := host.Evaluate(context.Background(), req)
+		if err != nil || got.Decision != want {
+			t.Fatalf("want %s, got %#v, err %v", want, got, err)
+		}
+	}
+	check(core.PolicyDeny)
+	policy := PolicyFile{Default: core.PolicyRequireApproval}
+	save := func() {
+		t.Helper()
+		data, err := json.Marshal(policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	check(core.PolicyAllow)
+	policy.ApprovalMode = "interactive"
+	save()
+	check(core.PolicyRequireApproval)
+	policy.Default = core.PolicyDeny
+	ask := PolicyRule{Capability: req.Capability, Action: req.Action, Environment: "*", Resource: "*", Decision: core.PolicyRequireApproval}
+	policy.Rules = []PolicyRule{ask}
+	save()
+	check(core.PolicyRequireApproval)
+	policy.ApprovalMode = "development"
+	save()
+	check(core.PolicyAllow)
+	deny := ask
+	deny.Decision = core.PolicyDeny
+	policy.Rules = append(policy.Rules, deny)
+	save()
+	check(core.PolicyDeny)
+	policy.ApprovalMode = "typo"
+	save()
+	if _, err := host.Evaluate(context.Background(), req); err == nil {
+		t.Fatal("unknown mode accepted")
+	}
+}
