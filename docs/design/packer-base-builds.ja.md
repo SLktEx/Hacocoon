@@ -176,7 +176,7 @@ export HACO_E2E_SELF_BUILD_ASSETS=/tmp/haco-project-inputs
 helperはcheckoutの正確なcommitからGit追跡ファイルをarchive化し、`.git` と未追跡ファイルを
 含めません。公開Go proxy・checksumサービスから、記録された公開依存だけをvendor化します。
 既存Goツールを認証情報のない専用環境で実行し、replace・exclude指定や依存lockの変更を拒否します。
-Linux/amd64のGo 1.26.7は公式URLから取得して固定SHA-256を照合します。Hostのhome、Git設定、
+Linux/amd64のGo 1.26.12は公式URLから取得して固定SHA-256を照合します。Hostのhome、Git設定、
 認証情報、build cacheは複製しません。link・sparse・特殊ファイル・不正archive pathを拒否し、
 各archiveを128 MiB、50,000項目、展開後768 MiBまでに制限します。固定manifestへソースcommitと
 3入力のdigestを記録します。実機fixtureは検証済みの単一link通常ファイルだけを専用領域へ複製し、

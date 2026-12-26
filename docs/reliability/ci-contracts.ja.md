@@ -106,7 +106,7 @@ project の識別子は検証した JSON から取得する。Incus の CSV 表�
 |---|---|
 | Actions | 完全 SHA 固定、PR は読み取り権限、secret を持つ workflow への信頼の橋渡しなし。 |
 | Runner | Ubuntu 26.04 / Windows Server 2025 を明示。image build・kernel・同梱 package は GitHub が更新する。正確な image は Actions setup log に残る。VM 全体の不変性は保証しない。 |
-| Go | 1.26.7 / 1.27.0、`GOTOOLCHAIN=local`、check-latest 無効。unit shuffle seed は615、race も実行。 |
+| Go | 1.26.12 / 1.27.5、`GOTOOLCHAIN=local`、check-latest 無効。unit shuffle seed は615、race も実行。 |
 | GoReleaser・OCI fixture・VS Code・ConPTY | 既存の正確な version、OCI archive SHA256、portable VS Code の検証、pywinpty 3.0.2。 |
 | Incus CI 基盤 | 共通の署名済み Zabbly 7.0 LTS、鍵 fingerprint と server version 範囲の確認。LTS patch package は変動する。 |
 | installer apt | 出荷 Ubuntu installer と repository をそのまま使用する。package mirror/version は外部入力であり、事前 install で製品の準備処理を隠さない。 |

@@ -123,7 +123,7 @@ jobs:
       - name: "[infrastructure] Install pinned Go"
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.27.0
+          go-version: 1.27.5
           check-latest: false
           cache: false
       - name: "[infrastructure] Restore trusted Go caches"
@@ -132,9 +132,9 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-${{ hashFiles('go.sum') }}
+          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-
+            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-
       - name: "[infrastructure] Install GoReleaser"
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
@@ -227,7 +227,7 @@ jobs:
       - name: "[infrastructure] Install pinned Go"
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.27.0
+          go-version: 1.27.5
           check-latest: false
           cache: false
       - name: "[infrastructure] Restore trusted Go caches"
@@ -236,9 +236,9 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-${{ hashFiles('go.sum') }}
+          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-
+            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-
       - name: "[product] Build Linux binaries"
         env:
           CGO_ENABLED: 0
@@ -308,9 +308,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - go-version: 1.26.7
+          - go-version: 1.26.12
             go-series: 1.26.x
-          - go-version: 1.27.0
+          - go-version: 1.27.5
             go-series: 1.27.x
     steps:
       - name: "[infrastructure] Check out candidate source"
@@ -404,7 +404,7 @@ jobs:
       - name: "[infrastructure] Install pinned Go"
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.27.0
+          go-version: 1.27.5
           check-latest: false
           cache: false
       - name: "[infrastructure] Restore trusted Go caches"
@@ -413,9 +413,9 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-${{ hashFiles('go.sum') }}
+          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-
+            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-
       - name: "[product] Go race tests"
         run: go test -race -count=1 ./...
       - name: "[fixture] Record bounded substrate evidence"
@@ -442,7 +442,7 @@ jobs:
       - name: "[infrastructure] Install pinned Go"
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.27.0
+          go-version: 1.27.5
           check-latest: false
           cache: false
       - name: "[infrastructure] Restore trusted Go caches"
@@ -451,9 +451,9 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-${{ hashFiles('go.sum') }}
+          key: hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.0-
+            hacocoon-go-${{ runner.os }}-${{ runner.arch }}-1.27.5-
       - name: "[infrastructure] Download shared Linux amd64 CI binaries"
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:

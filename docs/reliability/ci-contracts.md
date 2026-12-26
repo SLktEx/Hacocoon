@@ -123,7 +123,7 @@ to construct deletion authority.
 |---|---|
 | Actions | Full commit SHA pins; read-only PR authority and no secret-bearing workflow trust bridge. |
 | Runner | Explicit Ubuntu 26.04 / Windows Server 2025 OS families. GitHub still updates image builds, kernel and bundled packages; the Actions setup log owns the exact image version. This is not an immutable VM image guarantee. |
-| Go | Exact 1.26.7 and 1.27.0 matrix; `GOTOOLCHAIN=local`, setup-go check-latest disabled. Unit shuffle seed 615 is reproducible; race remains enabled. |
+| Go | Exact 1.26.12 and 1.27.5 matrix; `GOTOOLCHAIN=local`, setup-go check-latest disabled. Unit shuffle seed 615 is reproducible; race remains enabled. |
 | GoReleaser / OCI fixture / VS Code / ConPTY | Existing exact tool versions, OCI downloaded archive SHA256 checks, portable VS Code verification and pywinpty 3.0.2. |
 | Incus CI substrate | One signed Zabbly 7.0 LTS source, fingerprint verification and bounded server version checks. LTS patch packages remain mutable. |
 | Packaged installer apt | Unchanged shipped Ubuntu installer/repositories. Package mirrors and apt versions remain external inputs; preinstalling dependencies would hide installation defects. |
