@@ -1,10 +1,14 @@
 # Approval configuration
 
-## Development approval mode
+## Guest development tools
 
-On the trusted Host, use `haco config --edit` and set `"approval_mode": "interactive"` inside `policy` to restore review for subsequent requests. Use `haco approve --list` and `haco approve` for manual review. Notification visibility is separate.
+With controller variable `HACO_MANAGED_IO` unset or set to `0`, new guests use dedicated Incus IPv4 NAT and DNS. New GitHub workspaces use HTTPS origins. Install and authenticate Git and AWS CLI inside the guest. No Host credential files are copied. Guest credentials may be included in copies or exports.
 
-Omitting the field or selecting `"development"` automatically allows the effective `require-approval` decision after rule precedence, including existing saved choices and a require-approval fallback. Review the scope before upgrading, especially for Git pushes, network access and AWS. Denials, missing-file denial, audit and pre-execution rechecks remain in force. Automatic decisions do not write saved choices or resolve already queued requests.
+Direct traffic bypasses broker policy and operation audit and can reach accessible Host and LAN services. Use trusted development workloads. Existing bridges and existing or imported `haco://` remotes are not migrated. Use fresh workspaces and environments per mode. Resume and delete environments in their original mode.
+
+Restart the controller with `HACO_MANAGED_IO=1` for the original Git, AWS S3 and network services and original review policy. Use `HACO_SECURITY_UI=1` on clients or `?securityUI=1` on the web to restore presentation.
+
+For remaining brokered capabilities in development mode, set `policy.approval_mode` to `interactive` using `haco config --edit` to honor review requests. This does not intercept direct traffic.
 
 For optional editor settings and extensions, see
 [Experimental VS Code configuration](experimental-vscode.md).
