@@ -112,6 +112,14 @@ func local(ctx context.Context, approval capabilityapp.ApprovalProvider) (*App, 
 	// unmanaged bridge even if they bypass a higher-level network helper.
 	runtimeRunner = incus.WrapEnvironmentNetworkOwnershipRunner(runtimeRunner)
 	incusRuntime := incus.New(runtimeRunner)
+	switch os.Getenv("HACO_MANAGED_IO") {
+	case "", "0":
+		incusRuntime.ConfigureDirectDevelopment(true)
+	case "1":
+		// Preserve the managed guest services and original policy evaluator.
+	default:
+		return nil, errors.New("HACO_MANAGED_IO must be 0 or 1")
+	}
 	maintenanceTools := &ocitooling.MaintenanceTooling{Directory: filepath.Join(root, "oci-maintenance-tools")}
 	incusRuntime.ConfigureMaintenanceTooling(maintenanceTools.Prepare)
 	if kernel, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil && strings.Contains(strings.ToLower(string(kernel)), "microsoft") {
@@ -162,7 +170,11 @@ func local(ctx context.Context, approval capabilityapp.ApprovalProvider) (*App, 
 	gitBroker := gitrepo.NewBroker(repositories, store, filepath.Join(root, "run", "git"))
 	bindingStore := agenthostapp.NewJSONBindingStore(filepath.Join(stateDir, "agent-bindings.json"))
 	auditPath := filepath.Join(root, "audit", "capabilities.jsonl")
-	policy := capabilityapp.NewHostPolicyEvaluator(filepath.Join(root, "policy.json"))
+	policy := capabilityapp.NewFilePolicyEvaluator(filepath.Join(root, "policy.json"))
+	if incusRuntime.DirectDevelopment() {
+		policy = capabilityapp.NewHostPolicyEvaluator(filepath.Join(root, "policy.json"))
+		gitBroker.DirectDevelopment = true
+	}
 	audit := capabilityapp.NewJSONLAudit(auditPath)
 	gitBroker.PushAudit = audit
 	gitBroker.AuditHistory = eventsapp.New(auditPath)
@@ -255,8 +267,10 @@ func local(ctx context.Context, approval capabilityapp.ApprovalProvider) (*App, 
 		},
 	}
 	operations := http.NewServeMux()
-	operations.Handle(networkrelay.Path, &networkrelay.Handler{Service: networks, Sources: egressSources})
-	operations.Handle("/", awsplugin.NewGuestHandler(awsBroker, egressSources))
+	if !incusRuntime.DirectDevelopment() {
+		operations.Handle(networkrelay.Path, &networkrelay.Handler{Service: networks, Sources: egressSources})
+		operations.Handle("/", awsplugin.NewGuestHandler(awsBroker, egressSources))
+	}
 
 	return &App{
 		ImageCommands:       incusProvider.BaseProvider,
