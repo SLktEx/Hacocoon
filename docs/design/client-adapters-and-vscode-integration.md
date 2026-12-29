@@ -51,8 +51,8 @@ connection setup. Noninteractive callers must supply a name and their stdin is
 not consumed. The selected creation/runtime identity, Workspace and access mode
 are rechecked during ordinary setup; a stale selection asks the user to select
 again. This check does not replace controller lifecycle validation. `haco open`
-performs the same setup then launches the installed VS Code on `/workspace`
-through Remote-SSH; if its extension is absent, the client installs it with the
+performs the same setup then launches the installed VS Code on `/workspace` (zero or one repository)
+or a [managed multi-root workspace](experimental-vscode.md) through Remote-SSH; if its extension is absent, the client installs it with the
 installed VS Code CLI before launch. Installation failure is reported as failure.
 SSH setup itself remains editor-neutral. `haco open` defaults to VS Code, while
 `--client ssh` opens a terminal in `/workspace` without requiring an editor.

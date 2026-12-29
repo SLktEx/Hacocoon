@@ -52,6 +52,7 @@ if(a.includes('--install-extension')) {
  const value=a[a.indexOf('--install-extension')+1];
  if(value==='a.fail@1.0.0')process.exit(1);
  const [id,version]=value.split('@'); if(!version)process.exit(3);
+ if(installed[id]===version)process.exit(6);
  installed[id]=version; fs.writeFileSync(p,JSON.stringify(installed));
 } else if(a.includes('--list-extensions'))for(const [id,v]of Object.entries(installed))console.log(id+'@'+v);
 else process.exit(4);`
@@ -83,6 +84,15 @@ else process.exit(4);`
 	if err := os.WriteFile(file, []byte(`{"existing":42}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := run(map[string]any{"existing": 7}, nil); err == nil {
+		t.Fatal("overwrote a personal setting")
+	}
+	if err := run(map[string]any{"existing": 42}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(file); string(data) != `{"existing":42}` {
+		t.Fatal("adopted an unmanaged setting")
+	}
 	for i := 0; i < 2; i++ {
 		if err := run(map[string]any{"editor.formatOnSave": true, "__proto__": map[string]any{"polluted": true}}, []Install{{ID: "a.b", Version: "1.2.3"}}); err != nil {
 			t.Fatal(err)
@@ -98,6 +108,23 @@ else process.exit(4);`
 	b, _ = os.ReadFile(file)
 	if strings.Contains(string(b), "editor.formatOnSave") || strings.Contains(string(b), "__proto__") || !strings.Contains(string(b), "existing") {
 		t.Fatal("managed deletion lost unrelated settings")
+	}
+	if err := run(map[string]any{"editor.fontSize": 12}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(file)
+	edited := bytes.Replace(b, []byte(`"editor.fontSize": 12`), []byte(`"editor.fontSize": 15`), 1)
+	if err := os.WriteFile(file, edited, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(map[string]any{"editor.fontSize": 14}, nil); err == nil {
+		t.Fatal("overwrote a personal edit")
+	}
+	if err := run(map[string]any{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(file); !bytes.Contains(data, []byte(`"editor.fontSize": 15`)) {
+		t.Fatal("lost a personal edit")
 	}
 	if err := run(map[string]any{}, []Install{{ID: "a.fail", Version: "1.0.0"}}); err == nil {
 		t.Fatal("install failure ignored")

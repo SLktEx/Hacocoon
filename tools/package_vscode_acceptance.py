@@ -8,13 +8,22 @@ import secrets
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-def package(environment: str, output: Path, result: Path) -> dict:
+def package(environment: str, output: Path, result: Path, expected=None) -> dict:
     if not re.fullmatch(r'win-ssh-[a-f0-9]{16}', environment):
         raise ValueError('invalid acceptance Environment')
     if not result.is_absolute() or result.exists():
         raise ValueError('result must be a fresh absolute path')
     fixture = {'authority': 'ssh-remote+haco-' + environment,
                'nonce': secrets.token_hex(16), 'result': str(result)}
+    if expected is not None:
+        folders = expected['folders']
+        if (not isinstance(folders, list) or len(folders) < 2
+                or any(not re.fullmatch(r'(?a)/workspace/[\w-][\w.-]*', f) for f in folders)
+                or len(set(folders)) != len(folders)
+                or not re.fullmatch(r'/root/\.haco-vscode/[a-f0-9]{64}\.code-workspace', expected['file'])
+                or not re.fullmatch(r'[a-f0-9]{32}', expected['marker'])):
+            raise ValueError('invalid disposable multi-root target')
+        fixture['expected'] = expected
     manifest = {'name': 'hacocoon-acceptance', 'displayName': 'Hacocoon Acceptance',
                 'publisher': 'hacocoon-validation', 'version': '0.0.1',
                 'engines': {'vscode': '^1.95.0'}, 'main': './extension.js',
@@ -48,8 +57,10 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--result', type=Path, required=True)
     p.add_argument('--manifest', type=Path, required=True)
+    p.add_argument('--expected', type=Path)
     args = p.parse_args()
-    fixture = package(args.environment, args.output, args.result)
+    fixture = package(args.environment, args.output, args.result,
+                      json.loads(args.expected.read_text(encoding='utf-8')) if args.expected else None)
     with args.manifest.open('x', encoding='utf-8') as f:
         json.dump(fixture, f)
 if __name__ == '__main__':

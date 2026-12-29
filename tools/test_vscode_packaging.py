@@ -40,6 +40,22 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(archive.read('extension/review_panel.js'), source.read_bytes())
 
 
+    def test_multiroot_expectations_are_bound_and_reject_unsafe_terminal_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            expected = {'folders': ['/workspace/Api', '/workspace/legacy-id'],
+                        'file': '/root/.haco-vscode/' + 'a' * 64 + '.code-workspace',
+                        'marker': 'b' * 32}
+            def package(name, folders):
+                return package_vscode_acceptance.package(
+                    'win-ssh-' + 'a' * 16, base / name, base / 'result.json',
+                    {**expected, 'folders': folders})
+            self.assertEqual(package('observer.vsix', expected['folders'])['expected'], expected)
+            for bad in ['/workspace/Api', '/workspace/../escape', "/workspace/a'b", '/workspace/a;exit']:
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    package('unsafe.vsix', ['/workspace/Api', bad])
+
+
 class DiagnosticTests(unittest.TestCase):
     def fixture(self, directory):
         return {'authority': 'ssh-remote+haco-win-ssh-' + 'a' * 16,

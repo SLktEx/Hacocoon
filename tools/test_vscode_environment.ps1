@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$EnvironmentName, [string]$Distro = 'Hacocoon')
+param([Parameter(Mandatory)][string]$EnvironmentName, [string]$Distro = 'Hacocoon', [string]$ExpectedWorkspace)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 # Called only for processes selected by the exact disposable editor path.
@@ -58,7 +58,9 @@ $work = Join-Path $env:RUNNER_TEMP ('haco-vscode-proof-' + [guid]::NewGuid().ToS
 $vsix = Join-Path $work 'observer.vsix'
 $resultFile = Join-Path $work 'result.json'
 $manifestFile = Join-Path $work 'fixture.json'
-& python (Join-Path $PSScriptRoot 'package_vscode_acceptance.py') --environment $EnvironmentName --output $vsix --result $resultFile --manifest $manifestFile
+$extra = @()
+if ($ExpectedWorkspace) { $extra = @('--expected', $ExpectedWorkspace) }
+& python (Join-Path $PSScriptRoot 'package_vscode_acceptance.py') --environment $EnvironmentName --output $vsix --result $resultFile --manifest $manifestFile @extra
 if ($LASTEXITCODE -ne 0) { throw 'Failed to package editor observer.' }
 $fixture = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
 # Supply the same saved platform choice a user selects on first Remote-SSH use.
@@ -86,7 +88,11 @@ try {
     & wsl.exe --terminate $Distro
     if ($LASTEXITCODE -ne 0) { throw 'Could not terminate fixture distribution.' }
     # No haco command, WSL shell, product extension, or repair precedes reconnect.
-    & $code --folder-uri "vscode-remote://ssh-remote+$alias/workspace"
+    if ($ExpectedWorkspace) {
+        & $code --file-uri "vscode-remote://ssh-remote+$alias$($fixture.expected.file)"
+    } else {
+        & $code --folder-uri "vscode-remote://ssh-remote+$alias/workspace"
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Standard saved remote folder launch failed.' }
     $deadline = [DateTime]::UtcNow.AddMinutes(10)
     while (-not (Test-Path -LiteralPath $resultFile -PathType Leaf) -and [DateTime]::UtcNow -lt $deadline) {
@@ -96,7 +102,7 @@ try {
         Write-Host 'VS CODE ACCEPTANCE: FAIL phase=editor-timeout'
         # Read local fixed observer signals only after failure; never contact WSL
         # or print raw editor logs, paths, process arguments or remote errors.
-        & python (Join-Path $PSScriptRoot 'vscode_acceptance_diagnostics.py') --manifest $manifestFile
+        & python (Join-Path $PSScriptRoot 'vscode_acceptance_diagnostics.py') --manifest $manifestFile @extra
         throw 'VS Code did not complete remote editor/terminal acceptance within 10 minutes.'
     }
     $result = Get-Content -Raw -LiteralPath $resultFile | ConvertFrom-Json
@@ -108,7 +114,7 @@ try {
         if ($result.stage -cin @('remote-kind','remote-filesystem','remote-terminal','local-approval-review','cleanup','complete')) { $safeStage = $result.stage }
         Write-Host "VS CODE ACCEPTANCE: FAIL phase=$safeStage"
         Write-VSCodeFailureDiagnostic $result
-        & python (Join-Path $PSScriptRoot 'vscode_acceptance_diagnostics.py') --manifest $manifestFile
+        & python (Join-Path $PSScriptRoot 'vscode_acceptance_diagnostics.py') --manifest $manifestFile @extra
         if ($result.PSObject.Properties.Name -contains 'reviewDiagnostics') {
             $diagnostic = $result.reviewDiagnostics
             foreach ($key in @('localUI','desktop','trusted','panelCreated','readyObserved','refusalObserved','cleanup')) {

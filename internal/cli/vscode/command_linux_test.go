@@ -69,7 +69,7 @@ func editorCommandFixture(t *testing.T) (*editorController, string, string) {
 					return nil, err
 				}
 				state.created = append(state.created, request)
-				state.environment = core.Environment{Name: request.Name, Workspace: core.Workspace{ID: "work", Path: request.WorkspacePath}, AccessMode: request.AccessMode, RuntimeRef: "owned-runtime"}
+				state.environment = core.Environment{Name: request.Name, Workspace: core.Workspace{ID: "work", Path: request.WorkspacePath}, AccessMode: request.AccessMode, RuntimeRef: "owned-runtime", CreatedAt: time.Unix(100, 0)}
 				return state.environment, nil
 			}
 			var request controlapi.EnvironmentNameRequest

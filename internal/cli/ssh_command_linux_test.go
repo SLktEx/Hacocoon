@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,6 +19,7 @@ import (
 	controlapi "github.com/SLktEx/Hacocoon/internal/controller/api"
 	control "github.com/SLktEx/Hacocoon/internal/controller/transport"
 	"github.com/SLktEx/Hacocoon/internal/core"
+	"github.com/SLktEx/Hacocoon/internal/workspace"
 )
 
 const desktopCommandHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
@@ -64,7 +66,7 @@ func desktopCommandFixture(t *testing.T, defaultWorkflow ...bool) (*desktopComma
 	}
 	state.listed = []core.Environment{state.environment}
 	server := control.NewServer()
-	for _, method := range []string{controlapi.MethodOpen, controlapi.MethodGitConnect, controlapi.MethodEnvironmentList, controlapi.MethodEnvironmentStatus, controlapi.MethodEnvironmentSSH, controlapi.MethodEnvironmentConnections} {
+	for _, method := range []string{controlapi.MethodOpen, controlapi.MethodGitConnect, controlapi.MethodEnvironmentList, controlapi.MethodEnvironmentStatus, controlapi.MethodEnvironmentSSH, controlapi.MethodEnvironmentConnections, controlapi.MethodManagedWorkspace} {
 		if err := server.Register(method, func(_ context.Context, raw json.RawMessage) (any, error) {
 			state.Lock()
 			defer state.Unlock()
@@ -74,6 +76,9 @@ func desktopCommandFixture(t *testing.T, defaultWorkflow ...bool) (*desktopComma
 			}
 			if method == controlapi.MethodEnvironmentList {
 				return state.listed, nil
+			}
+			if method == controlapi.MethodManagedWorkspace {
+				return []workspace.ManagedWorkspace{{Name: "work", State: "ready", Workspace: state.environment.Workspace, Environments: []string{"dev"}}}, nil
 			}
 			var request controlapi.EnvironmentNameRequest
 			if err := json.Unmarshal(raw, &request); err != nil {
@@ -262,9 +267,9 @@ func TestSSHCommandRejectsLostResult(t *testing.T) {
 }
 
 func TestOpenCommandLaunchAndRetainedSSH(t *testing.T) {
-	for _, mode := range []string{"ssh", "ssh-fails", "editor", "editor-fails", "selection"} {
+	for _, mode := range []string{"ssh", "ssh-fails", "editor", "editor-fails", "selection", "editor-picker"} {
 		t.Run(mode, func(t *testing.T) {
-			_, home := desktopCommandFixture(t)
+			state, home := desktopCommandFixture(t)
 			bin := filepath.Join(home, "desktop tools")
 			if err := os.Mkdir(bin, 0700); err != nil {
 				t.Fatal(err)
@@ -273,6 +278,12 @@ func TestOpenCommandLaunchAndRetainedSSH(t *testing.T) {
 			t.Setenv("SSH_CLI_TEST_ARGS", result)
 			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SSH_CLI_TEST_ARGS.tmp\"\nmv -- \"$SSH_CLI_TEST_ARGS.tmp\" \"$SSH_CLI_TEST_ARGS\"\n"
 			name, args := "ssh", []string{"open", "--client", "ssh", "dev"}
+			if mode == "selection" || mode == "editor-picker" {
+				t.Chdir(home)
+				if err := os.Mkdir("dev", 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if mode == "selection" {
 				args = []string{"open", "--select", "--client", "ssh"}
 			}
@@ -281,6 +292,9 @@ func TestOpenCommandLaunchAndRetainedSSH(t *testing.T) {
 				name, args = "code", []string{"open", "dev"}
 				want = "--folder-uri\nvscode-remote://ssh-remote+haco-dev/workspace\n"
 				script = "#!/bin/sh\nif [ \"$1\" = --list-extensions ]; then\n  printf '%s\\n' ms-vscode-remote.remote-ssh\n  exit 0\nfi\n" + strings.TrimPrefix(script, "#!/bin/sh\n")
+			}
+			if mode == "editor-picker" {
+				args = []string{"open", pickerArgument(t, state.listed[0])}
 			}
 			switch mode {
 			case "editor-fails":
@@ -365,6 +379,34 @@ func TestDefaultOpenLaunchAndRecycledOwnerRefusal(t *testing.T) {
 			}
 			if raw := desktopCommandFile(t, marker); !strings.Contains(string(raw), "haco-dev") {
 				t.Fatal("wrong shell target", string(raw))
+			}
+		})
+	}
+}
+
+func pickerArgument(t *testing.T, env core.Environment) string {
+	t.Helper()
+	raw, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "--selection=" + base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func TestPickerRefusesReplacedEnvironmentBeforeOpen(t *testing.T) {
+	for _, mode := range []string{"terminal", "desktop"} {
+		t.Run(mode, func(t *testing.T) {
+			state, _ := desktopCommandFixture(t)
+			choice := "--select"
+			if mode == "desktop" {
+				choice = pickerArgument(t, state.listed[0])
+			}
+			state.environment.CreatedAt = state.environment.CreatedAt.Add(time.Nanosecond)
+			code, _, diagnostic := captureRun(t, "open", choice)
+			state.Lock()
+			defer state.Unlock()
+			if code != 1 || state.calls[controlapi.MethodOpen] != 0 || len(state.prepared) != 0 {
+				t.Fatal("replaced selection reached open or SSH", code, diagnostic, state.calls)
 			}
 		})
 	}

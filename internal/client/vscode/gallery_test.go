@@ -95,6 +95,58 @@ func payload(id string, versions []Release) string {
 	return string(b)
 }
 
+func TestGalleryStopsRetrying(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		retryAfter string
+		cancel     bool
+		calls      int
+	}{
+		{"server backoff", http.StatusServiceUnavailable, "60", false, 1},
+		{"canceled", http.StatusGatewayTimeout, "", true, 1},
+		{"persistent outage", http.StatusBadGateway, "", false, 2},
+		{"access denied", http.StatusForbidden, "", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls := 0
+			g := Gallery{Client: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				_ = r.Body.Close()
+				calls++
+				if tc.cancel {
+					cancel()
+				}
+				return &http.Response{StatusCode: tc.status, Header: http.Header{"Retry-After": {tc.retryAfter}}, Body: http.NoBody}, nil
+			})}}
+			_, err := g.Releases(ctx, "a.b")
+			if err == nil || calls != tc.calls || (tc.cancel && err != context.Canceled) {
+				t.Fatal(calls, err)
+			}
+		})
+	}
+}
+
+func TestGalleryRetriesTemporaryOutage(t *testing.T) {
+	g := gallery(t, func(id string) string {
+		return payload(id, []Release{release("1.2.3", 31, false, "")})
+	})
+	original := g.Client.Transport
+	calls := 0
+	g.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			_ = r.Body.Close()
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		}
+		return original.RoundTrip(r)
+	})
+	if releases, err := g.Releases(context.Background(), "a.b"); err != nil || calls != 2 || len(releases) != 1 {
+		t.Fatal(releases, err, calls)
+	}
+}
+
 func TestGalleryIdentityAndDependencyPolicy(t *testing.T) {
 	g := gallery(t, func(id string) string {
 		r := release("1.0.0", 30, false, "")

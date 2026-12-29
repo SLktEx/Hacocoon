@@ -4,9 +4,12 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/SLktEx/Hacocoon/internal/client/ssh"
 	controlapi "github.com/SLktEx/Hacocoon/internal/controller/api"
 	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/env/creation"
@@ -39,6 +42,17 @@ func openUsesWorkspace(args []string) (bool, error) {
 }
 
 func runOpen(args []string) int {
+	// The picker submits only an identity. Never reinterpret a selected
+	// Environment as a positional path, including in the current directory.
+	if len(args) == 1 && strings.HasPrefix(args[0], "--selection=") {
+		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(args[0], "--selection="))
+		var chosen core.Environment
+		if err != nil || json.Unmarshal(raw, &chosen) != nil || !sshclient.ValidSelection(chosen) {
+			commandHelp(os.Stderr, "open", cliLanguage())
+			return 2
+		}
+		return openExistingOrNew([]string{chosen.Name}, &chosen)
+	}
 	workspace, err := openUsesWorkspace(args)
 	if errors.Is(err, flag.ErrHelp) {
 		commandHelp(os.Stdout, "open", cliLanguage())
@@ -51,13 +65,37 @@ func runOpen(args []string) int {
 	if workspace {
 		return openWorkspaceDirectory(args)
 	}
+	return openExistingOrNew(args, nil)
+}
 
+func verifyOpenSelection(ctx context.Context, client *controlapi.Client, chosen *core.Environment) error {
+	if chosen == nil {
+		return nil
+	}
+	status, err := client.EnvironmentStatus(ctx, chosen.Name)
+	if err != nil {
+		return err
+	}
+	return sshclient.CheckSelection(*chosen, status.Environment)
+}
+
+func openExistingOrNew(args []string, chosen *core.Environment) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	client := controlapi.NewDefaultClient()
+	if err := verifyOpenSelection(ctx, client, chosen); err != nil {
+		fmt.Fprintln(os.Stderr, "haco:", err)
+		return 1
+	}
 	return openCreationCommand(ctx, client, args, os.Stdout, os.Stderr, func(env core.Environment, selected string) int {
+		if chosen != nil {
+			if err := sshclient.CheckSelection(*chosen, env); err != nil {
+				fmt.Fprintln(os.Stderr, "haco:", err)
+				return 1
+			}
+		}
 		if strings.HasPrefix(env.Workspace.Path, "managed:") {
 			if err := client.ConnectGit(ctx, env.Name); err != nil && !isUnsupportedControllerError(err) {
 				_, _ = fmt.Fprintln(os.Stderr, "haco:", err)

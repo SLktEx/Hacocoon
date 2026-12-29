@@ -46,11 +46,17 @@ exports.activate = function (context) {
     } catch { /* Diagnostics must not change acceptance or expose raw errors. */ }
   };
   progress('activated');
-  const folder = vscode.workspace.workspaceFolders?.[0];
+  const folders = vscode.workspace.workspaceFolders || [];
+  const [folder] = folders;
+  const expected = fixture.expected;
+  const file = vscode.workspace.workspaceFile;
+  const roots = expected?.folders ?? ['/workspace'];
   if (!folder) { progress('target-missing'); return; }
-  if (folder.uri.scheme !== 'vscode-remote') { progress('target-scheme-mismatch'); return; }
-  if (folder.uri.authority !== fixture.authority) { progress('target-authority-mismatch'); return; }
-  if (folder.uri.path !== '/workspace') { progress('target-path-mismatch'); return; }
+  if (folders.some(f => f.uri.scheme !== 'vscode-remote')) { progress('target-scheme-mismatch'); return; }
+  if (folders.some(f => f.uri.authority !== fixture.authority)) { progress('target-authority-mismatch'); return; }
+  if (folders.length !== roots.length || folders.some((f, i) => f.uri.path !== roots[i]) ||
+      (expected ? file?.scheme !== 'vscode-remote' || file.authority !== fixture.authority ||
+        file.path !== expected.file : !!file)) { progress('target-path-mismatch'); return; }
   progress('target-matched');
   let filesystemSuboperation;
   let filesystemFailure;
@@ -78,6 +84,7 @@ exports.activate = function (context) {
     // A pre-existing result is never overwritten or interpreted as this run.
     const temporary = fixture.result + '.tmp';
     fs.writeFileSync(temporary, JSON.stringify({
+      workspaceFile: file?.path ?? null, workspaceFolders: folders.map(f => f.uri.path),
       status, stage, checks, reviewDiagnostics, filesystemFailure, authority: fixture.authority,
       nonce: fixture.nonce, vscode: vscode.version
     }), {flag: 'wx'});
@@ -94,11 +101,13 @@ exports.activate = function (context) {
       stage = 'remote-filesystem';
       progress(stage);
       filesystemSuboperation = 'marker-read';
-      const marker = vscode.Uri.joinPath(folder.uri, 'windows-marker');
-      const markerText = Buffer.from(await vscode.workspace.fs.readFile(marker)).toString().trim();
-      filesystemSuboperation = 'marker-validate';
-      if (markerText !== 'windows-workspace-ok') {
-        throw new Error('wrong workspace');
+      for (const root of folders) {
+        const marker = vscode.Uri.joinPath(root.uri, 'windows-marker');
+        const markerText = Buffer.from(await vscode.workspace.fs.readFile(marker)).toString().trim();
+        filesystemSuboperation = 'marker-validate';
+        if (markerText !== (expected?.marker ?? 'windows-workspace-ok')) {
+          throw new Error('wrong workspace');
+        }
       }
       checks.push('workspace-marker');
       filesystemSuboperation = 'editor-write';
@@ -116,7 +125,11 @@ exports.activate = function (context) {
       progress(stage);
       const terminalFile = '.haco-terminal-' + fixture.nonce;
       terminal = vscode.window.createTerminal({name: 'Hacocoon acceptance', cwd: folder.uri});
-      terminal.sendText("test ! -e /init && test ! -e /run/WSL && test \"$(cat /workspace/.haco-editor-" + fixture.nonce + ")\" = '" + fixture.nonce + "' && printf '%s' '" + fixture.nonce + "' > /workspace/" + terminalFile, true);
+      // Root names are restricted by the local fixture packager. No guest
+      // value or workspace URI is inserted into this shell command.
+      const gitChecks = expected ? roots.map(path =>
+        "test \"$(git -C '" + path + "' rev-parse --show-toplevel)\" = '" + path + "' && ").join('') : '';
+      terminal.sendText(gitChecks + "test ! -e /init && test ! -e /run/WSL && test \"$(cat " + roots[0] + "/.haco-editor-" + fixture.nonce + ")\" = '" + fixture.nonce + "' && printf '%s' '" + fixture.nonce + "' > " + roots[0] + "/" + terminalFile, true);
       const terminalURI = vscode.Uri.joinPath(folder.uri, terminalFile);
       let observed = false;
       for (let i = 0; i < 90 && !finished; i++) {
@@ -180,6 +193,20 @@ exports.activate = function (context) {
         throw new Error('local review did not reach the installed controller');
       }
       checks.push('local-approval-stale-refusal');
+      if (expected) {
+        const matches = () => folders.every(({uri}) =>
+          Object.entries(expected.settings || {}).every(([key, value]) =>
+            JSON.stringify(vscode.workspace.getConfiguration(undefined, uri).get(key)) === JSON.stringify(value))) &&
+          Object.entries(expected.extensions || {}).every(([id, version]) => {
+            const ext = vscode.extensions.getExtension(id);
+            return ext?.extensionKind === vscode.ExtensionKind.Workspace && ext.packageJSON.version === version;
+          });
+        for (let i = 0; i < 120 && !matches(); i++) {
+          if (finished) return;
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        if (!matches()) throw new Error('remote configuration mismatch');
+      }
       stage = 'cleanup';
       progress(stage);
       await cleanupProbes();

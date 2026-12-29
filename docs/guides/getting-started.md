@@ -79,6 +79,26 @@ are not copied. `haco open` returns to the last opened Environment. With none,
 it creates one using the default Image; `haco image default [IMAGE]` displays or
 changes that setting. `haco open --new [IMAGE]` starts independent new work.
 
+## Open an existing Environment in VS Code
+
+From the extracted installer directory on Windows or Linux, run
+`code --install-extension ./hacocoon-environments.vsix` once in the desktop OS.
+Use stable VS Code 1.100 or newer. On Windows, set the user preference
+`hacocoon.environments.wslDistribution` if the installation uses a different
+distribution from `Hacocoon`.
+
+In an empty local window press **Ctrl+Alt+H**, use **Hacocoon: Open Environment**
+or the Remote Explorer title action. Check the Workspace ID, state and access
+mode before selecting. Hacocoon resumes stopped Environments and opens
+`/workspace` or every repository in a managed multi-root workspace.
+Complete any authentication, approval and Workspace Trust prompts as usual.
+
+The standard SSH host row can open an empty window. Remote Explorer folder
+history and Open Recent reuse saved paths. Run the Hacocoon command again
+after repository or [configuration](../reference/experimental-vscode.md)
+changes, a stale selection or a Marketplace failure. Verify mounts and resolve
+conflicts in `/root/.haco-vscode` before retrying. Preserve edited files separately.
+
 ## Review required permissions
 
 Open does not grant network or Git permissions. When approval is pending, use

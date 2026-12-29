@@ -10,10 +10,19 @@ import shutil
 import tarfile
 import zipfile
 
+from package_vscode_notifications import package as package_vsix
+
 ROOT = Path(__file__).resolve().parents[1]
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 TAR_MTIME = 0
 SUPPORTED_ARCHES = ("amd64", "arm64")
+VSIX = "hacocoon-environments.vsix"
+
+
+def environment_extension() -> bytes:
+    output = io.BytesIO()
+    package_vsix(output, ROOT / "clients/vscode-environments", ("package.json", "extension.js"))
+    return output.getvalue()
 
 
 def sha256(path: Path) -> str:
@@ -93,6 +102,7 @@ def package_windows(output: Path, archive: Path, checksum_line: str, version: st
         add_zip_file(zf, ROOT / "install" / "incus-lts.sh", "incus-lts.sh", 0o755)
         add_zip_file(zf, ROOT / "install" / "setup-wsl-host-interop.py", "setup-wsl-host-interop.py", 0o755)
         add_zip_file(zf, ROOT / "internal/adapters/incus/packaging/incus-boot-guard.py", "incus-boot-guard.py", 0o755)
+        add_zip_bytes(zf, environment_extension(), VSIX, 0o644)
         add_zip_file(zf, archive, archive.name, 0o644)
         add_zip_bytes(zf, checksum_line.encode(), "checksums.txt", 0o644)
         add_zip_bytes(zf, f"{version}\n".encode(), "VERSION", 0o644)
@@ -110,6 +120,7 @@ def package_ubuntu(output: Path, archive: Path, checksum_line: str, version: str
                 add_tar_bytes(tf, (ROOT / "install" / "incus-lts.sh").read_bytes(), "incus-lts.sh", 0o755)
                 add_tar_bytes(tf, (ROOT / "install" / "setup-wsl-host-interop.py").read_bytes(), "setup-wsl-host-interop.py", 0o755)
                 add_tar_bytes(tf, (ROOT / "internal/adapters/incus/packaging/incus-boot-guard.py").read_bytes(), "incus-boot-guard.py", 0o755)
+                add_tar_bytes(tf, environment_extension(), VSIX, 0o644)
                 add_tar_bytes(tf, archive.read_bytes(), archive.name, 0o644)
                 add_tar_bytes(tf, checksum_line.encode(), "checksums.txt", 0o644)
                 add_tar_bytes(tf, f"{version}\n".encode(), "VERSION", 0o644)

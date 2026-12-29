@@ -204,8 +204,10 @@ volume ownership and exclusive attachment, and pauses only the exact running
 fixture consumers through Incus. Stopped consumers remain stopped. Identity,
 generation, attachment and pause state are checked again before physical reads
 and resume. Unexpected state or failed observation retains the fixture, including
-paused instances, rather than guessing cleanup. Each sampling phase is bounded
-by two minutes and observation commands by one minute. Only the selected 10 GiB
+paused instances, rather than guessing cleanup. Sampling phases have a two-minute limit. When sampling multiple Workspace
+areas with 10 GiB files, the phase has five minutes to hash up to four files
+in sequence. The parent deadline still applies. Observation commands retain
+their one-minute limit. Only the selected 10 GiB
 payload's guest `dd` command may use the existing two-minute write-operation
 budget; capacity admission, lifecycle locks and ownership checks consume the
 same parent budget, so the command cannot outlive its remaining time. The 8 MiB

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/cli/ui"
 	"github.com/SLktEx/Hacocoon/internal/client/ssh"
 	"github.com/SLktEx/Hacocoon/internal/controller/api"
+	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/pkg/clientadapter"
 )
 
@@ -103,7 +103,19 @@ func runAdapterWithIO(ctx context.Context, args []string, out, diagnostic io.Wri
 	if _, _, err = adapter.Ensure(ctx, clientadapter.EnsureRequest{Name: *name, WorkspacePath: path, AccessMode: mode}); err != nil {
 		return err
 	}
-	alias, err := sshclient.Setup(ctx, client, desktop, *name)
+	status, err := client.EnvironmentStatus(ctx, *name)
+	if err != nil {
+		return err
+	}
+	env := status.Environment
+	expectedMode := core.WorkspaceReadWrite
+	if *readOnly {
+		expectedMode = core.WorkspaceReadOnly
+	}
+	if env.Name != *name || filepath.Clean(env.Workspace.Path) != path || env.AccessMode != expectedMode {
+		return errors.New(language.Text("vscode.binding_mismatch"))
+	}
+	alias, err := sshclient.SetupSelected(ctx, client, desktop, env)
 	if err != nil {
 		return err
 	}
@@ -113,13 +125,7 @@ func runAdapterWithIO(ctx context.Context, args []string, out, diagnostic io.Wri
 	if *noLaunch {
 		return nil
 	}
-	return sshclient.OpenVSCode(ctx, desktop, alias, func(editor string) error {
-		cmd := exec.Command(editor, "--folder-uri", "vscode-remote://ssh-remote+"+alias+"/workspace")
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		return cmd.Process.Release()
-	})
+	return sshclient.LaunchVSCode(ctx, client, desktop, alias, env)
 }
 
 var nonNameCharacter = regexp.MustCompile(`[^a-z0-9]+`)

@@ -16,6 +16,12 @@ haco experimental edit vscode --json \
   | haco experimental edit vscode --json -
 ```
 
+共通設定、`bases.<Base名>`、`projects.<管理Workspace名>`の順に適用します。
+各層に`settings`と`extensions`を指定できます。後の層で指定した設定キーの値全体、
+ポリシー項目、同じ拡張ID（大小文字を区別しない）の指定が優先されます。
+各repoのFolder Settingsはそのrepoだけに適用されます。管理外のRemote設定と競合した場合は
+手動で解消してください。競合やMarketplaceの接続障害を解消してから再度開きます。
+
 フラグなしでは`experimental.vscode`だけを`EDITOR`、`VISUAL`、`vi`の優先順で
 開きます。`--file`はYAMLのサブツリーを読み込んで置換します。`--json`は変更せず
 JSONを出力し、`--json -`は標準入力のJSONで置換します。`--file`と`--json`は
@@ -32,6 +38,14 @@ experimental:
     settings:
       editor.formatOnSave: true
       files.trimTrailingWhitespace: true
+    bases:
+      dev:
+        settings:
+          editor.tabSize: 4
+    projects:
+      backend:
+        settings:
+          editor.tabSize: 2
     extensions:
       minReleaseAge: 30d
       preRelease: deny

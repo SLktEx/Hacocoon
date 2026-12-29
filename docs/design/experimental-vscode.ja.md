@@ -34,8 +34,12 @@ serverの配置はRemote-SSHが担当します。デスクトップと同じ安�
 再確認し、非互換を理由に未選択の最新版へ変更しません。UIでの変更や自動更新の
 継続的な強制管理は対象外です。
 
-設定はEnv/Workspace共通のRemote settingsです。repoのFolder Settings、
-`.vscode/settings.json`、`.code-workspace`は生成しません。credentialはSSH Agent・
+Hostの設定はEnv共通のRemote settingsにまとめ、各repoのFolder Settingsはそのまま残します。
+複数マウントの場合、YAMLの有無にかかわらず全マウントを検証し、内容のハッシュを名前にした
+`.code-workspace`を`/root/.haco-vscode`に作成します。競合時は中止します。
+構成変更後は開き直すと新しいファイルまたは`/workspace`に切り替わります。
+個人の編集を守るため古いファイルは残します。
+credentialはSSH Agent・
 Credential Storeや既存の信頼された所有者に分離します。将来のUIが扱うのは状態と
 参照であり、credential本体ではありません。
 不採用の選択肢は[ADR 0078](../adr/0078-experimental-vscode-ownership.md)を参照してください。

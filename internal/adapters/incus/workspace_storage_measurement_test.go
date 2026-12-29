@@ -74,6 +74,16 @@ func (m workspaceStorageObserver) payloadBytes() int64 {
 	return m.fileBytes
 }
 
+func (m workspaceStorageObserver) observationContext(areas int) (context.Context, context.CancelFunc) {
+	limit := 2 * time.Minute
+	if m.payloadBytes() == 10<<30 && areas > 1 {
+		// Sampling saved, restored and copied volumes serially hashes up to
+		// four 10 GiB files after a delta write. Keep a single phase deadline.
+		limit = 5 * time.Minute
+	}
+	return context.WithTimeout(m.ctx, limit)
+}
+
 func (m workspaceStorageObserver) payloadWriteTimeout() time.Duration {
 	if m.payloadBytes() == 10<<30 {
 		// The selected large write can use the existing two-minute parent budget.
@@ -368,7 +378,7 @@ func (m workspaceStorageObserver) guestWithTimeout(area workspaceStorageArea, ti
 // deferred destructive cleanup or best-effort resume occurs.
 func (m workspaceStorageObserver) observe(phase string, areas ...workspaceStorageArea) map[string]workspaceStorageSample {
 	m.t.Helper()
-	ctx, cancel := context.WithTimeout(m.ctx, 2*time.Minute)
+	ctx, cancel := m.observationContext(len(areas))
 	defer cancel()
 	m.ctx = ctx
 	envs, works := map[string]bool{}, map[string]bool{}

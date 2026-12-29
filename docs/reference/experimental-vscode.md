@@ -16,6 +16,13 @@ haco experimental edit vscode --json \
   | haco experimental edit vscode --json -
 ```
 
+Common settings apply first, then `bases.<Base name>`, then
+`projects.<managed Workspace name>`. Each profile accepts `settings` and
+`extensions`. Later values replace whole setting keys, explicit policy fields
+and matching extension IDs (case insensitive). Existing folder settings stay
+scoped to their repository. An unmanaged Remote setting collision requires
+manual resolution. Reopen after correcting the conflict or Marketplace access.
+
 Without flags, the command opens only the `experimental.vscode` subtree using
 `EDITOR`, then `VISUAL`, then `vi`. `--file` reads a YAML subtree and replaces it.
 `--json` prints the subtree without changing anything; `--json -` replaces it
@@ -33,6 +40,14 @@ experimental:
     settings:
       editor.formatOnSave: true
       files.trimTrailingWhitespace: true
+    bases:
+      dev:
+        settings:
+          editor.tabSize: 4
+    projects:
+      backend:
+        settings:
+          editor.tabSize: 2
     extensions:
       minReleaseAge: 30d
       preRelease: deny

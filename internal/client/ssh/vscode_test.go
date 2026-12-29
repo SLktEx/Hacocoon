@@ -5,12 +5,14 @@ package sshclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/experimental"
 )
 
@@ -26,7 +28,8 @@ func TestClientOutputLimitAlsoAppliesToIOCopy(t *testing.T) {
 	}
 }
 
-func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
+func editorFixture(t *testing.T) (string, experimental.Store) {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0700); err != nil {
@@ -52,15 +55,26 @@ func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
 	if err := s.Replace(ctx, snap.Revision, object); err != nil {
 		t.Fatal(err)
 	}
+	return dir, s
+}
+
+func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
+	dir, s := editorFixture(t)
+	bin := filepath.Join(dir, "bin")
+	ctx := t.Context()
+	verify := func() error { return nil }
 	launches := 0
-	launch := func(editor string) error {
+	launch := func(editor, flag, uri string) error {
+		if flag != "--folder-uri" || uri != "vscode-remote://ssh-remote+haco-test/workspace" {
+			t.Fatal(flag, uri)
+		}
 		if editor != filepath.Join(bin, "code") {
 			t.Fatal(editor)
 		}
 		launches++
 		return nil
 	}
-	if err := OpenVSCode(ctx, Desktop{}, "haco-test", launch); err != nil {
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, verify, launch); err != nil {
 		t.Fatal(err)
 	}
 	if launches != 1 {
@@ -74,19 +88,73 @@ func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
 	if json.Unmarshal(b, &plan) != nil || len(plan) != 2 || plan["settings"].(map[string]any)["test.data"] != "$(touch /tmp/not-code)" {
 		t.Fatal("subtree data was not preserved")
 	}
-	if err := OpenVSCode(ctx, Desktop{}, "--evil", launch); err == nil || launches != 1 {
+	if err := openVSCode(ctx, Desktop{}, "--evil", core.Environment{}, verify, launch); err == nil || launches != 1 {
 		t.Fatal("invalid alias reached launch")
-	}
-	if err := os.Remove(s.Path); err != nil {
-		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, "plan.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := OpenVSCode(ctx, Desktop{}, "haco-test", launch); err != nil || launches != 2 {
+	// A replacement after launch must not receive the selected settings.
+	checkCurrent := func() error {
+		if launches > 1 {
+			return core.ErrIncompatibleState
+		}
+		return nil
+	}
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, checkCurrent, launch); !errors.Is(err, core.ErrIncompatibleState) || launches != 2 {
+		t.Fatal("stale settings reached SSH", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "plan.json")); !os.IsNotExist(err) {
+		t.Fatal("applied settings to a replacement")
+	}
+	if err := os.Remove(s.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, verify, launch); err != nil || launches != 3 {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "plan.json")); !os.IsNotExist(err) {
 		t.Fatal("absent feature invoked guest preparation")
+	}
+}
+
+func TestLaunchVSCodePinsAliasAndInstance(t *testing.T) {
+	_, store := editorFixture(t)
+	if err := os.Remove(store.Path); err != nil {
+		t.Fatal(err)
+	}
+	env := selectedFixtureEnvironment()
+	c := &selectionFixture{fakeController: &fakeController{state: core.EnvironmentRunning}, environment: env}
+	if err := LaunchVSCode(t.Context(), c, Desktop{}, "haco-other", env); !errors.Is(err, core.ErrInvalidArgument) {
+		t.Fatal("wrong alias accepted", err)
+	}
+	if err := LaunchVSCode(t.Context(), c, Desktop{}, "haco-dev", env); err != nil {
+		t.Fatal(err)
+	}
+	c.environment.RuntimeRef = "replacement"
+	if err := LaunchVSCode(t.Context(), c, Desktop{}, "haco-dev", env); !errors.Is(err, core.ErrIncompatibleState) {
+		t.Fatal("replacement accepted", err)
+	}
+}
+
+func TestOpenVSCodeStopsOnFailedPreparation(t *testing.T) {
+	dir, _ := editorFixture(t)
+	env := core.Environment{Base: &core.BaseRef{Name: "dev"}}
+	launch := func(string, string, string) error {
+		t.Fatal("unprepared editor launched")
+		return nil
+	}
+	verify := func() error { return nil }
+	for _, tc := range []struct{ script, want string }{
+		{"exit 1", "preparation failed"},
+		{"echo unknown", "unsupported VS Code Env architecture"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "bin", "ssh"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		err := openVSCode(t.Context(), Desktop{}, "haco-test", env, verify, launch)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(tc.want, err)
+		}
 	}
 }

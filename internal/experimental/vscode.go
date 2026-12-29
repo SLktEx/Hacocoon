@@ -18,6 +18,12 @@ import (
 const MaxBytes = 2 << 20
 
 type VSCode struct {
+	Bases      map[string]Profile `json:"bases,omitempty" yaml:"bases,omitempty"`
+	Projects   map[string]Profile `json:"projects,omitempty" yaml:"projects,omitempty"`
+	Settings   map[string]any     `json:"settings,omitempty" yaml:"settings,omitempty"`
+	Extensions Extensions         `json:"extensions,omitempty" yaml:"extensions,omitempty"`
+}
+type Profile struct {
 	Settings   map[string]any `json:"settings,omitempty" yaml:"settings,omitempty"`
 	Extensions Extensions     `json:"extensions,omitempty" yaml:"extensions,omitempty"`
 }
@@ -56,6 +62,16 @@ func ReleaseAge(value string) (time.Duration, error) {
 }
 
 func (v VSCode) Validate() error {
+	for _, group := range []map[string]Profile{v.Bases, v.Projects} {
+		for key, p := range group {
+			if strings.TrimSpace(key) == "" {
+				return fmt.Errorf("invalid VS Code profile name")
+			}
+			if err := (VSCode{Settings: p.Settings, Extensions: p.Extensions}).Validate(); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err := ReleaseAge(v.Extensions.MinReleaseAge); err != nil {
 		return err
 	}
@@ -94,6 +110,34 @@ func (v VSCode) Validate() error {
 		return fmt.Errorf("settings must contain JSON values")
 	}
 	return nil
+}
+
+// ForWorkspace merges trusted Host profiles only. Folder settings remain
+// owned by individual repositories and are never promoted to Remote scope.
+func (v VSCode) ForWorkspace(base, project string) (VSCode, error) {
+	out := VSCode{Settings: map[string]any{}}
+	index := map[string]int{}
+	for _, p := range []Profile{{v.Settings, v.Extensions}, v.Bases[base], v.Projects[project]} {
+		for k, value := range p.Settings {
+			out.Settings[k] = value
+		}
+		if p.Extensions.MinReleaseAge != "" {
+			out.Extensions.MinReleaseAge = p.Extensions.MinReleaseAge
+		}
+		if p.Extensions.PreRelease != "" {
+			out.Extensions.PreRelease = p.Extensions.PreRelease
+		}
+		for _, e := range p.Extensions.Install {
+			id := strings.ToLower(e.ID)
+			if i, ok := index[id]; ok {
+				out.Extensions.Install[i] = e
+			} else {
+				index[id] = len(out.Extensions.Install)
+				out.Extensions.Install = append(out.Extensions.Install, e)
+			}
+		}
+	}
+	return out, out.Validate()
 }
 
 // DecodeObject rejects duplicate keys, multiple documents and non-JSON YAML
@@ -168,6 +212,21 @@ func VSCodeFromObject(m map[string]any) (VSCode, error) {
 	for k, value := range m {
 		if value == nil {
 			return VSCode{}, fmt.Errorf("null VS Code field")
+		}
+		if k == "bases" || k == "projects" {
+			group, ok := value.(map[string]any)
+			if !ok {
+				return VSCode{}, fmt.Errorf("expected VS Code profiles")
+			}
+			for _, raw := range group {
+				profile, ok := raw.(map[string]any)
+				if !ok || profile["bases"] != nil || profile["projects"] != nil {
+					return VSCode{}, fmt.Errorf("invalid VS Code profile")
+				}
+				if _, err := VSCodeFromObject(profile); err != nil {
+					return VSCode{}, err
+				}
+			}
 		}
 		if k == "extensions" {
 			x, ok := value.(map[string]any)
