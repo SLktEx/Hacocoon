@@ -69,3 +69,31 @@ func TestCollectionMountsAreIndependentAndReadOnlyIsPreserved(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceDirectoryIsNotDeviceIdentity(t *testing.T) {
+	mount := WorkspaceAttachment{Device: "workspace-repo-123", Repository: "repo-123", Pool: "pool", Volume: "volume", Path: "/workspace/Team-Backend"}
+	if !validWorkspaceAttachment(mount) {
+		t.Fatal("named placement rejected")
+	}
+	for _, name := range []string{"../outside", ".", "..", "foo/bar", "/root", ".git", "bad\n"} {
+		bad := mount
+		bad.Path = "/workspace/" + name
+		if validWorkspaceAttachment(bad) {
+			t.Fatal(name)
+		}
+	}
+	runner := &fakeRunner{}
+	runtime := New(runner)
+	provider, err := NewSandboxProvider(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ConfigureManagedWorkspaces(func(context.Context, string) ([]WorkspaceAttachment, error) {
+		other := mount
+		other.Device, other.Repository, other.Volume = "workspace-other", "other", "second"
+		return []WorkspaceAttachment{mount, other}, nil
+	})
+	if err := provider.addWorkspaceDevice(t.Context(), "haco-dev", core.EnvironmentRuntimeSpec{WorkspacePath: "managed:both"}); !errors.Is(err, core.ErrIncompatibleState) || len(runner.calls) != 0 {
+		t.Fatal(err, runner.calls)
+	}
+}

@@ -72,7 +72,7 @@ Environment SSH preparation uses the already installed server. Existing
 installation defaults are retained. If initial preparation is interrupted, follow
 [initial Image recovery](../design/environment-creation.md#initial-image-recovery).
 
-One repository uses `/workspace`; collections use `/workspace/<repository-id>`.
+For this new registration, work in `/workspace/API`. Existing mounts keep their paths.
 Find generated repository IDs with `haco repo ls`. Their independent Git metadata
 uses `haco://<id>`; the managed broker is connected automatically. Host credentials
 are not copied. `haco open` returns to the last opened Environment. With none,
@@ -124,7 +124,7 @@ locally does not grant remote write permission.
 Inside the **Environment**, enter the appropriate repository:
 
 ```bash
-cd /workspace
+cd /workspace/API
 git status
 # Edit files and run this repository's build/test commands.
 ```

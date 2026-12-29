@@ -121,6 +121,12 @@ func openWorkspaceDirectory(args []string) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		client := controlapi.NewDefaultClient()
+		resolved, resolveErr := resolveRepoArgs(ctx, client, *repos, os.Stderr, !*jsonOutput)
+		if resolveErr != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "haco:", resolveErr)
+			return 1
+		}
+		*repos = resolved
 		result, e := openWorkspacePath(ctx, client, pathOpenOptions{Path: selectedArgs[0], Name: *workName, Repositories: *repos, Base: *base, OCI: *oci})
 		if e != nil {
 			fmt.Fprintln(os.Stderr, "haco:", e)

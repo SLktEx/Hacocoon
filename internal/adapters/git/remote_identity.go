@@ -5,6 +5,22 @@ import (
 	"strings"
 )
 
+// RegistrationRemote keeps the spelling of supported GitHub paths while
+// using the validated credential-free HTTPS transport.
+func RegistrationRemote(raw, canonical string) string {
+	if strings.HasPrefix(strings.ToLower(raw), "git@github.com:") {
+		raw = "https://github.com/" + raw[len("git@github.com:"):]
+	}
+	u, err := url.Parse(raw)
+	if err == nil && strings.EqualFold(u.Host, "github.com") {
+		candidate := "https://github.com" + strings.TrimRight(u.Path, "/")
+		if key, e := CanonicalRemote(candidate); e == nil && key == canonical && ValidateRemote(candidate) == nil {
+			return candidate
+		}
+	}
+	return canonical
+}
+
 // CanonicalRemote maps supported GitHub transports to the same credential-free
 // Host route. Other hosts are never equated; existing file routes stay exact.
 func CanonicalRemote(raw string) (string, error) {

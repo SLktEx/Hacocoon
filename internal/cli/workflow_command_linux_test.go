@@ -25,6 +25,9 @@ func workflowCommandServer(t *testing.T, respond func(controlapi.WorkflowRequest
 	t.Helper()
 	requests := make(chan controlapi.WorkflowRequest, 32)
 	server := control.NewServer()
+	if err := server.Register(controlapi.MethodRepositoryManage, func(context.Context, json.RawMessage) (any, error) { return controlapi.RepositoryManageResponse{}, nil }); err != nil {
+		t.Fatal(err)
+	}
 	if err := server.Register(controlapi.MethodWorkflow, func(_ context.Context, raw json.RawMessage) (any, error) {
 		var req controlapi.WorkflowRequest
 		if err := json.Unmarshal(raw, &req); err != nil {

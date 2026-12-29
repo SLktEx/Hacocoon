@@ -21,6 +21,19 @@ type repositoryAdder interface {
 	Add(context.Context, string, string) (gitrepo.Object, error)
 }
 
+func addSource(ctx context.Context, service repositoryAdder, req RepositoryAddRequest) (gitrepo.Object, error) {
+	if req.Directory == "" {
+		return service.Add(ctx, req.ID, req.Remote)
+	}
+	custom, ok := service.(interface {
+		AddWithDirectory(context.Context, string, string, string) (gitrepo.Object, error)
+	})
+	if !ok || !gitrepo.ValidDirectory(req.Directory) {
+		return gitrepo.Object{}, core.ErrInvalidArgument
+	}
+	return custom.AddWithDirectory(ctx, req.ID, req.Remote, req.Directory)
+}
+
 type repositoryFrame struct {
 	Progress string          `json:"progress,omitempty"`
 	Done     bool            `json:"done,omitempty"`
@@ -41,7 +54,7 @@ func registerRepositoryAdd(server *control.Server, service repositoryAdder) erro
 			return nil, control.ErrInvalidArgument
 		}
 		if gitadapter.ValidateRemote(req.Remote) != nil {
-			req.Remote = canonical
+			req.Remote = gitadapter.RegistrationRemote(req.Remote, canonical)
 		}
 		return func(ctx context.Context, conn net.Conn) error {
 			ctx, cancel := context.WithCancel(ctx)
@@ -66,12 +79,14 @@ func registerRepositoryAdd(server *control.Server, service repositoryAdder) erro
 			progress := gitadapter.NewGitDiagnostic(repositoryProgressFunc(func(line string) error {
 				return send(repositoryFrame{Progress: strings.TrimSuffix(line, "\n")})
 			}))
-			result, err := service.Add(gitadapter.WithProgress(ctx, progress), req.ID, req.Remote)
+			result, err := addSource(gitadapter.WithProgress(ctx, progress), service, req)
 			progress.Flush()
 			code := ""
 			if err != nil {
 				code = "repository_failed"
 				switch {
+				case errors.Is(err, gitrepo.ErrDirectoryConflict):
+					code = "directory_conflict"
 				case errors.Is(err, core.ErrRecoveryRequired):
 					code = "recovery_required"
 				case errors.Is(err, core.ErrAlreadyExists):
@@ -122,6 +137,8 @@ func (c *Client) AddRepository(ctx context.Context, req RepositoryAddRequest, pr
 					return gitrepo.Object{}, control.ErrProtocol
 				}
 				return *frame.Result, nil
+			case "directory_conflict":
+				return gitrepo.Object{}, gitrepo.ErrDirectoryConflict
 			case "repository_failed", "already_exists", "recovery_required":
 				return *frame.Result, control.NewStatusError(frame.Code, "Repository registration did not complete; inspect repo list for retained ownership before retrying")
 			default:

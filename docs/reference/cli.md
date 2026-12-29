@@ -20,7 +20,7 @@ help and version require no controller.
 | Policy | `haco config`, `--edit` or `--file <json>` | [Configuration](configuration.md) |
 | Experimental VS Code | `haco experimental edit vscode [--file <yaml> \| --json [ - ]]` | [Subtree editing and Env application](experimental-vscode.md) |
 | Approval | `haco approve [--json] [request-id]`; `haco approve --list` | [Review](../design/pending-approval-review.md); interactive selection/saved choices |
-| Source | `haco repo add <URL>`; `list [--json]`; `delete <id>` | [Git](../guides/git-workflow.md); branch-independent registration |
+| Source | `haco repo add [--directory NAME] <URL>`, `list [--json]`, `inspect <name\|id>`, `delete <name\|id>` | [Git](../guides/git-workflow.md); branch-independent registration |
 | Workspace | `haco workspace create --repo <id[,id...]> [--branch <branch>] <workspace>`; `list [--json]`; `delete <id>` | Independent Git/data copies; `--branch` for one source, otherwise remote defaults |
 | Create | `haco env create --workspace <path-or-managed:id> [--base <base>] [--resource oci:<store> \| --no-oci] <name>` | [Default Base selection](../design/environment-creation.md#source-selection) unless overridden, optional OCI initialization |
 | Inspect | `haco env list [--json]`; `haco env status [--json] <name>` | Text by default |

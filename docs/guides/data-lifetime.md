@@ -31,8 +31,7 @@ Changing a Base alias affects later creation only. OCI Stores retain images, bui
 cache and persistent runtime metadata; binaries and process/socket state belong to
 the Environment. Reattachment needs compatible tooling and does not resume tasks.
 
-For a single repository, `/workspace` is the persistent mount. For a collection,
-only `/workspace/<member>` mounts persist; files beside them are Environment-only.
+New registrations persist each repository under `/workspace/<name>`. Files beside these mounts are Environment-only. Legacy mounts retain `/workspace` or their ID-based paths.
 External Workspaces remain at their explicit **controller-side** paths.
 Guest `/tmp` may be cleared at boot. None of these mechanisms protects writable
 Workspace files from an agent's edits.
