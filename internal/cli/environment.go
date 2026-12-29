@@ -156,8 +156,8 @@ func environmentCommand(ctx context.Context, args []string, out, diagnostic io.W
 	case "create":
 		image, resolveErr := environmentCreateBase(ctx, client, core.BaseName(base))
 		if resolveErr != nil {
-			fmt.Fprintf(diagnostic, "[failed] operation=environment_create stage=default_image reason=%s\n", dailyFailureReason(resolveErr))
-			fmt.Fprintln(diagnostic, cliMessage("env.default_image_failed"))
+			_, _ = fmt.Fprintf(diagnostic, "[failed] operation=environment_create stage=default_image reason=%s\n", dailyFailureReason(resolveErr))
+			_, _ = fmt.Fprintln(diagnostic, cliMessage("env.default_image_failed"))
 			return 1
 		}
 		result, err = client.CreateEnvironment(ctx, controlapi.EnvironmentCreateRequest{DNSMode: core.DNSMode(dnsMode), Name: pos[0], WorkspacePath: workspace, Base: image, PersistentResource: resource, SkipDefaultResource: noOCI})
