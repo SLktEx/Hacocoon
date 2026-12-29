@@ -189,6 +189,19 @@ creation retains its ownership record as recovery-required; inspect `repo list`
 before retrying. General interrupted-preparation recovery remains incomplete.
 The former `repo clone --branch` command is removed.
 
+## Registration names and paths
+
+`haco repo list` shows a unique repository name or qualifies it with its owner.
+With both `team-a/api` and `team-b/api`, use `haco repo inspect team-a/api`.
+An ambiguous `delete api` removes nothing. If the owner also matches, select
+the remote at a terminal or supply its listed ID. Cancelling makes no change.
+
+New registrations strip the trailing `.git` and preserve case. In that order the
+paths are `/workspace/api` and `/workspace/team-b-api`. For another collision,
+choose an unused name with `haco repo add --directory api-alt <URL>`.
+Registering the same remote reuses its ID. Existing `/workspace` and ID-based
+mounts keep their paths.
+
 ## Multiple repositories
 
 Register each upstream, then create one collection using their default branches:
@@ -200,7 +213,7 @@ haco workspace create --repo first,second both
 haco env create --workspace managed:both both-dev
 ```
 
-Work in `/workspace/first` and `/workspace/second`; each has independent `.git`.
+Work in `/workspace/FIRST` and `/workspace/SECOND`; each has independent `.git`.
 The Environment creation wires the broker for every managed member without contacting
 the upstream remotes. Add Policy for each registered source. One lease owns the entire
 collection; members cannot be leased separately. Files outside the member mounts are

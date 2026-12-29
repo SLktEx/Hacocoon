@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/SLktEx/Hacocoon/internal/adapters/git"
 	"github.com/SLktEx/Hacocoon/internal/controller/api"
 	"github.com/SLktEx/Hacocoon/internal/git"
 	"io"
@@ -40,7 +39,7 @@ func sourceManageCommand(ctx context.Context, c sourceManageClient, args []strin
 		}
 		return 2
 	}
-	if (args[0] == "list" && f.NArg() != 0) || (args[0] != "list" && (f.NArg() != 1 || !gitadapter.ValidID(f.Arg(0)))) {
+	if (args[0] == "list" && f.NArg() != 0) || (args[0] != "list" && (f.NArg() != 1 || !validRepoArgument(f.Arg(0)))) {
 		f.Usage()
 		return 2
 	}
@@ -60,17 +59,9 @@ func sourceManageCommand(ctx context.Context, c sourceManageClient, args []strin
 		}
 		return 0
 	}
-	var selected *gitrepo.SourceUse
-	for i := range all.Sources {
-		if all.Sources[i].Source.ID == f.Arg(0) {
-			if selected != nil {
-				return 1
-			}
-			selected = &all.Sources[i]
-		}
-	}
-	if selected == nil {
-		_, _ = fmt.Fprintln(diagnostic, cliMessage("source.missing"))
+	selected, err := selectSource(all.Sources, f.Arg(0), in, diagnostic, !machine)
+	if err != nil {
+		_, _ = fmt.Fprintln(diagnostic, "haco:", err)
 		return 1
 	}
 	if args[0] == "inspect" {
@@ -96,7 +87,7 @@ func writeSources(out io.Writer, sources []gitrepo.SourceUse) error {
 	t := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(t, cliMessage("source.columns"))
 	for _, s := range sources {
-		fmt.Fprintf(t, "source-repository\t%q\t%q\t%q\t%q\t%q\t%q\n", s.Source.ID, s.Source.Owner, s.Source.State, s.Source.Remote, s.Source.Branch, strings.Join(s.Workspaces, ","))
+		_, _ = fmt.Fprintf(t, "source-repository\t%q\t%q\t%q\t%q\t%q\t%q\t%q\n", sourceLabel(sources, s.Source), s.Source.ID, s.Source.Owner, s.Source.State, s.Source.Remote, s.Source.Branch, strings.Join(s.Workspaces, ","))
 	}
 	return t.Flush()
 }

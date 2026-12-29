@@ -21,7 +21,7 @@ help・versionにコントローラーは不要です。
 | ポリシー | `haco config`, `--edit` or `--file <json>` | [設定](configuration.ja.md) |
 | Experimental VS Code | `haco experimental edit vscode [--file <yaml> \| --json [ - ]]` | [サブツリー編集とEnvへの反映](experimental-vscode.ja.md) |
 | 承認 | `haco approve [--json] [request-id]`; `haco approve --list` | [承認確認](../design/pending-approval-review.ja.md)。対話選択・範囲保存 |
-| 元リポジトリ | `haco repo add <URL>`; `list [--json]`; `delete <id>` | [Git](../guides/git-workflow.ja.md)。ブランチを指定せず登録 |
+| 元リポジトリ | `haco repo add [--directory NAME] <URL>`, `list [--json]`, `inspect <name\|id>`, `delete <name\|id>` | [Git](../guides/git-workflow.ja.md)。ブランチを指定せず登録 |
 | Workspace | `haco workspace create --repo <id[,id...]> [--branch <branch>] <workspace>`; `list [--json]`; `delete <id>` | Git・データの独立コピー。`--branch` は単一取得元のみ、省略時はリモートの既定値 |
 | Env作成 | `haco env create --workspace <path-or-managed:id> [--base <base>] [--resource oci:<store> \| --no-oci] <name>` | 明示指定がなければ[既定Base](../design/environment-creation.ja.md)を使用。OCI初期化は任意 |
 | 状態の参照 | `haco env list [--json]`; `haco env status [--json] <name>` | 既定はテキスト |

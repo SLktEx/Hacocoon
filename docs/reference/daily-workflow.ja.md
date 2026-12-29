@@ -16,7 +16,7 @@ haco open
 URLを作業対象に置き換えてください。独立したファイル、既定Image、設定済みの保存領域を
 準備し、環境を作成・再利用してRemote-SSH導入済みのVS Codeを開きます。
 シェルなら`haco open --client ssh`です。認証情報は信頼されたHostに保持します。
-1個なら`/workspace`、複数なら`/workspace/<repository-id>`で編集します。
+新規登録した例の作業先は `/workspace/API` です。既存のマウント先は変わりません。
 
 進捗はstderrに表示します。承認待ちがある場合は別の信頼された端末で`haco approve`を
 実行すると、回答後に処理を続行します。既定denyではpromptを作りません。
@@ -36,7 +36,7 @@ URLを作業対象に置き換えてください。独立したファイル、�
 現在の登録集合で作るなら`haco open --new`、保存データを使うなら`--snapshot SNAPSHOT`です。
 [作成仕様](../design/environment-creation.ja.md)を参照してください。
 
-**Env内**の`/workspace`で編集し、そのrepositoryのbuild/testを実行します。Go repositoryなら例として`go build ./...`、`go test ./...`です。network/package/Git操作には引き続きPolicy/承認が必要です。独立した作業は`haco open --new [IMAGE]`で新しいEnvironmentを作成します。
+**Env内**の`/workspace/API`で編集し、そのrepositoryのbuild/testを実行します。Go repositoryなら例として`go build ./...`、`go test ./...`です。network/package/Git操作には引き続きPolicy/承認が必要です。独立した作業は`haco open --new [IMAGE]`で新しいEnvironmentを作成します。
 
 既存の明示的なコマンドも使えます。環境名を指定するopen、`haco open .`による所有者を固定した参照の再開を維持します。
 新しいディレクトリには`--repo`が必要で、内容を暗黙に取り込みません。

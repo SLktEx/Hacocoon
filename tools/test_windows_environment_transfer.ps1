@@ -61,7 +61,10 @@ git -C "$dir/repository" -c user.name=Transfer -c user.email=transfer@example.in
         $phase = 'source-git-prerequisite'
         [void](Invoke-Checked $NativeSSH ($sshArguments + @('set -eu; if ! command -v git >/dev/null 2>&1; then apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git; fi; command -v git >/dev/null')) 'Prepare Git over Windows SSH through source package Policy')
         $phase = 'source-work'
-        $sourceScript = 'set -eu; cd /workspace; test -d .git; printf unpushed > committed-locally; git add committed-locally; git -c user.name=Transfer -c user.email=transfer@example.invalid commit --quiet -m local; printf uncommitted > tracked; printf untracked > untracked; printf rootfs-kept > /root/transfer-marker; printf oci-kept > /var/lib/hacocoon-oci/transfer-marker; git rev-parse HEAD'
+        # The upgrade fixture starts on the legacy release. The new registration
+        # above uses the basename of the file remote, independent of its ID.
+        $sourcePath = if ($UpgradePackageRoot) { '/workspace' } else { '/workspace/repository' }
+        $sourceScript = 'set -eu; cd ' + $sourcePath + '; test -d .git; printf unpushed > committed-locally; git add committed-locally; git -c user.name=Transfer -c user.email=transfer@example.invalid commit --quiet -m local; printf uncommitted > tracked; printf untracked > untracked; printf rootfs-kept > /root/transfer-marker; printf oci-kept > /var/lib/hacocoon-oci/transfer-marker; git rev-parse HEAD'
         $commit = (Invoke-Checked $NativeSSH ($sshArguments + @($sourceScript)) 'Make real unpushed, uncommitted and untracked work over Windows SSH').Stdout.Trim()
         if ($commit -notmatch '^[a-f0-9]{40}$') { throw 'Source Git commit missing' }
         if ($UpgradePackageRoot) {

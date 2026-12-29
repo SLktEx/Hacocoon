@@ -76,6 +76,12 @@ func workspaceImportCommand(ctx context.Context, args []string, out, diagnostic 
 		return 2
 	}
 	c := controlapi.NewDefaultClient()
+	resolved, resolveErr := resolveRepoArgs(ctx, c, *repo, diagnostic, !*jsonOutput)
+	if resolveErr != nil {
+		_, _ = fmt.Fprintln(diagnostic, "haco:", resolveErr)
+		return 1
+	}
+	*repo = resolved
 	ref, err := importWorkspacePath(ctx, c, flags.Arg(0), *path, *name, *repo, *base, *oci)
 	if writeErr := writeCLIResult(out, ref, *jsonOutput); writeErr != nil {
 		return 1

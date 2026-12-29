@@ -53,7 +53,10 @@ func TestRealIncusWorkspaceSelectionE2E(t *testing.T) {
 	for _, key := range []string{"one", "two"} {
 		collection.Members = append(collection.Members, gitrepo.Object{Kind: "work", ID: name + "-" + key, Owner: random(), State: "ready", Repository: key, Remote: "https://github.com/example/" + key + ".git", Branch: "main", NativeRef: pool + "/haco-work-" + name + "-" + key})
 	}
-	third := gitrepo.Object{Kind: "repo", ID: name + "-third", Repository: name + "-third", Owner: random(), State: "ready", Remote: "https://github.com/example/third.git", Branch: "main", NativeRef: pool + "/haco-repo-" + name + "-third"}
+	// Exercise a persisted mixed-case path alongside a legacy ID mount.
+	collection.Members[0].Directory = "Backend"
+	collection.Members[0].Remote = "https://github.com/team-a/Backend.git"
+	third := gitrepo.Object{Directory: "team-b-Backend", Kind: "repo", ID: name + "-third", Repository: name + "-third", Owner: random(), State: "ready", Remote: "https://github.com/team-b/Backend.git", Branch: "main", NativeRef: pool + "/haco-repo-" + name + "-third"}
 	write := func(path string, value any) {
 		t.Helper()
 		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -131,7 +134,7 @@ printf untracked > extra
 	read := func(ref, path string) string {
 		return run("exec", ref, "--project", r.project, "--", "sh", "-ceu", `cd "$1"; cat tracked extra .git/HEAD; sha256sum .git/index`, "--", path)
 	}
-	original := read(env.RuntimeRef, "/workspace/one")
+	original := read(env.RuntimeRef, "/workspace/Backend")
 	must(svc.Stop(ctx, name))
 	saved, err := svc.CaptureStoppedSnapshotForWorkspace(ctx, name, resolver.source.ID)
 	must(err)
@@ -141,15 +144,15 @@ printf untracked > extra
 	destination, err := svc.Create(ctx, core.EnvironmentSpec{Name: name + "-next", WorkspacePath: "managed:" + copied.ID, ExpectedWorkspace: core.WorkspaceID("workspace:managed:" + copied.Owner), Base: "fixture-parent", SkipDefaultResource: true})
 	must(err)
 	owned[destination.Name] = true
-	if read(destination.RuntimeRef, "/workspace/one") != original {
+	if read(destination.RuntimeRef, "/workspace/Backend") != original {
 		t.Fatal("saved dirty files, index or HEAD changed")
 	}
-	if !strings.Contains(read(destination.RuntimeRef, "/workspace/"+third.ID), "dirtyuntracked") {
+	if !strings.Contains(read(destination.RuntimeRef, "/workspace/team-b-Backend"), "dirtyuntracked") {
 		t.Fatal("added repository data unavailable")
 	}
-	run("exec", destination.RuntimeRef, "--project", r.project, "--", "sh", "-ceu", `test ! -e /workspace/two; printf independent > /workspace/one/tracked`)
+	run("exec", destination.RuntimeRef, "--project", r.project, "--", "sh", "-ceu", `test ! -e /workspace/two; printf independent > /workspace/Backend/tracked`)
 	must(svc.Start(ctx, name))
-	if read(env.RuntimeRef, "/workspace/one") != original {
+	if read(env.RuntimeRef, "/workspace/Backend") != original {
 		t.Fatal("destination edited source")
 	}
 	run("exec", env.RuntimeRef, "--project", r.project, "--", "test", "-f", "/workspace/two/tracked")
@@ -157,7 +160,7 @@ printf untracked > extra
 	delete(owned, name)
 	must(svc.Stop(ctx, destination.Name))
 	must(svc.Start(ctx, destination.Name))
-	if !strings.Contains(read(destination.RuntimeRef, "/workspace/one"), "independentuntracked") {
+	if !strings.Contains(read(destination.RuntimeRef, "/workspace/Backend"), "independentuntracked") {
 		t.Fatal("copy depends on source Env")
 	}
 	must(svc.Delete(ctx, destination.Name))

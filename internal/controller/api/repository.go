@@ -24,8 +24,9 @@ const (
 )
 
 type RepositoryAddRequest struct {
-	ID     string `json:"id"`
-	Remote string `json:"remote"`
+	Directory string `json:"directory,omitempty"`
+	ID        string `json:"id"`
+	Remote    string `json:"remote"`
 }
 type WorkspaceCopyRequest struct {
 	Branch       string   `json:"branch,omitempty"`

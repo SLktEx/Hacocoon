@@ -353,8 +353,12 @@ func validWorkspaceAttachment(m WorkspaceAttachment) bool {
 	if !safeIncusRef(m.Pool) || !safeIncusRef(m.Volume) {
 		return false
 	}
-	return (m.Device == "workspace" && m.Path == "/workspace") ||
-		(strings.HasPrefix(m.Device, "workspace-") && gitadapter.ValidID(strings.TrimPrefix(m.Device, "workspace-")) && m.Path == "/workspace/"+strings.TrimPrefix(m.Device, "workspace-"))
+	if m.Device == "workspace" {
+		return m.Path == "/workspace"
+	}
+	id, ok := strings.CutPrefix(m.Device, "workspace-")
+	leaf, under := strings.CutPrefix(m.Path, "/workspace/")
+	return ok && gitadapter.ValidID(id) && (m.Repository == "" || id == m.Repository) && under && gitrepo.ValidDirectory(leaf)
 }
 
 func (b *RepositoryBackend) WorkspaceAttachments(ctx context.Context, object gitrepo.Object) ([]WorkspaceAttachment, error) {
@@ -362,6 +366,7 @@ func (b *RepositoryBackend) WorkspaceAttachments(ctx context.Context, object git
 		return nil, core.ErrInvalidArgument
 	}
 	var mounts []WorkspaceAttachment
+	seen := map[string]bool{}
 	for _, member := range object.Copies() {
 		if err := b.InspectVolume(ctx, member); err != nil {
 			return nil, err
@@ -371,12 +376,13 @@ func (b *RepositoryBackend) WorkspaceAttachments(ctx context.Context, object git
 			return nil, err
 		}
 		mount := WorkspaceAttachment{Device: "workspace", Pool: pool, Volume: volume, Path: object.MountTarget(member), Owner: member.Owner, Repository: member.Repository, Remote: member.Remote, Branch: member.Branch}
-		if len(object.Members) != 0 {
+		if mount.Path != "/workspace" {
 			mount.Device += "-" + member.Repository
 		}
-		if !validWorkspaceAttachment(mount) {
+		if seen[mount.Path] || !validWorkspaceAttachment(mount) {
 			return nil, core.ErrIncompatibleState
 		}
+		seen[mount.Path] = true
 		mounts = append(mounts, mount)
 	}
 	return mounts, nil

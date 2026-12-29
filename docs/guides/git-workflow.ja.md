@@ -173,6 +173,18 @@ haco workspace create --repo sample --branch feature/task task-work
 確認してください。準備中断からの一般的な復旧は未完了です。
 従来の `repo clone --branch` コマンドは削除されています。
 
+## 登録名と作業先
+
+`haco repo list` は一意ならリポジトリ名、同名なら所有者付きの名前を表示します。
+例えば `team-a/api` と `team-b/api` があれば、`haco repo inspect team-a/api` のように指定します。
+曖昧な `delete api` は削除しません。所有者でも区別できない場合は端末で接続先を選ぶか、
+一覧のIDを指定します。キャンセルすると変更しません。
+
+新規登録では末尾の `.git` を除き、大文字・小文字を保ちます。上の順なら作業先は
+`/workspace/api` と `/workspace/team-b-api` です。さらに衝突したら
+`haco repo add --directory api-alt <URL>` で空いている名前を指定します。
+同じリモートの再登録ではIDを再利用します。既存の `/workspace` やID形式のマウントは維持します。
+
 ## 複数リポジトリ
 
 取得元を登録して、それぞれの既定ブランチから一つの集合を作ります。
@@ -184,7 +196,7 @@ haco workspace create --repo first,second both
 haco env create --workspace managed:both both-dev
 ```
 
-`/workspace/first` と `/workspace/second` で作業し、それぞれ独立した `.git` を使います。
+`/workspace/FIRST` と `/workspace/SECOND` で作業し、それぞれ独立した `.git` を使います。
 Environment作成時に全managed memberのbrokerが自動で配線されますが、この時点では上流remoteへ
 通信しません。両方の取得元にPolicyを設定します。一つの利用権の予約が集合全体を所有し、
 メンバーを別々に貸し出すことはできません。各マウントの外に書いたデータはEnvironmentだけに属します。

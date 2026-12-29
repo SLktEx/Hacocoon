@@ -147,6 +147,12 @@ func workflowCommand(ctx context.Context, args []string, out, diagnostic io.Writ
 		return 2
 	}
 	c := controlapi.NewDefaultClient()
+	resolved, resolveErr := resolveRepoArgs(ctx, c, *repos, diagnostic, !*jsonOutput)
+	if resolveErr != nil {
+		_, _ = fmt.Fprintln(diagnostic, "haco:", resolveErr)
+		return 1
+	}
+	*repos = resolved
 	if args[0] == "prepare" {
 		h, e := workflow.LockReference(ctx, *path)
 		if e != nil {

@@ -15,6 +15,7 @@ func (b *RepositoryBackend) SavedWorkspaces(ctx context.Context, saved core.Snap
 	}
 	var out []gitrepo.SavedWorkspace
 	seen := map[string]bool{}
+	paths := map[string]bool{}
 	for _, c := range saved.Components {
 		if !strings.HasPrefix(c.Role, "workspace:") {
 			continue
@@ -32,14 +33,19 @@ func (b *RepositoryBackend) SavedWorkspaces(ctx context.Context, saved core.Snap
 		if !gitadapter.ValidWorkspaceRouting(p.Remote, p.Branch) {
 			return nil, core.ErrIncompatibleState
 		}
-		if seen[p.SourceID] {
+		if seen[p.SourceID] || paths[p.Path] || p.Path == "" {
 			return nil, core.ErrIncompatibleState
 		}
 		seen[p.SourceID] = true
+		paths[p.Path] = true
 		if err := b.Runtime.verifySnapshotVolume(ctx, *p); err != nil {
 			return nil, err
 		}
-		out = append(out, gitrepo.SavedWorkspace{Component: c, Repository: p.SourceID, Remote: p.Remote, Branch: p.Branch})
+		leaf, _ := strings.CutPrefix(p.Path, "/workspace/")
+		if p.Path == "/workspace" {
+			leaf = ""
+		}
+		out = append(out, gitrepo.SavedWorkspace{Directory: leaf, Component: c, Repository: p.SourceID, Remote: p.Remote, Branch: p.Branch})
 	}
 	if len(out) < 1 || len(out) > core.MaxWorkspaceRepositories {
 		return nil, core.ErrIncompatibleState
@@ -47,12 +53,8 @@ func (b *RepositoryBackend) SavedWorkspaces(ctx context.Context, saved core.Snap
 	for _, source := range out {
 		plan, _ := b.Runtime.decodeSavedComponent(source.Component)
 		p := plan.Volume
-		device, path := "workspace", "/workspace"
-		if len(out) > 1 {
-			device += "-" + p.SourceID
-			path += "/" + p.SourceID
-		}
-		if p.Device != device || p.Path != path {
+		if (p.Path == "/workspace" && (len(out) != 1 || p.Device != "workspace")) ||
+			(p.Path != "/workspace" && (p.Device != "workspace-"+p.SourceID || !gitrepo.ValidDirectory(source.Directory))) {
 			return nil, core.ErrIncompatibleState
 		}
 	}
@@ -66,7 +68,7 @@ func (b *RepositoryBackend) CreateSavedWorkspace(ctx context.Context, target git
 	}
 	p := plan.Volume
 	if p == nil || p.SourceKind != "work" || source.Component.State != "verified" || target.Kind != "work" ||
-		target.Repository != p.SourceID || target.Remote != p.Remote || target.Branch != p.Branch ||
+		target.Directory != source.Directory || (p.Path != "/workspace" && p.Path != "/workspace/"+source.Directory) || target.Repository != p.SourceID || target.Remote != p.Remote || target.Branch != p.Branch ||
 		source.Repository != p.SourceID || source.Remote != p.Remote || source.Branch != p.Branch ||
 		!gitadapter.ValidWorkspaceRouting(p.Remote, p.Branch) || target.Owner == p.Owner || target.Owner == p.SourceOwner {
 		return core.ErrCapabilityStale

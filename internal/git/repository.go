@@ -18,6 +18,7 @@ import (
 )
 
 type Object struct {
+	Directory    string `json:"directory,omitempty"`
 	Excluded     bool   `json:"excluded,omitempty"`
 	RestoredFrom string `json:"restored_from,omitempty"`
 	Kind         string `json:"kind"`
@@ -54,12 +55,16 @@ func NewRepositoryService(root string, backend Backend) *RepositoryService {
 }
 
 func (s *RepositoryService) Add(ctx context.Context, id, remote string) (Object, error) {
+	return s.AddWithDirectory(ctx, id, remote, "")
+}
+
+func (s *RepositoryService) AddWithDirectory(ctx context.Context, id, remote, directory string) (Object, error) {
 	canonical, err := gitadapter.CanonicalRemote(remote)
 	if err != nil || (id != "" && !gitadapter.ValidID(id)) {
 		return Object{}, core.ErrInvalidArgument
 	}
 	if gitadapter.ValidateRemote(remote) != nil {
-		remote = canonical
+		remote = gitadapter.RegistrationRemote(remote, canonical)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,7 +110,11 @@ func (s *RepositoryService) Add(ctx context.Context, id, remote string) (Object,
 		sum := sha256.Sum256([]byte(canonical))
 		id = "repo-" + hex.EncodeToString(sum[:6])
 	}
-	return s.create(ctx, Object{Kind: "repo", ID: id, Repository: id, Remote: remote}, nil)
+	directory, err = registrationDirectory(sources, remote, id, directory)
+	if err != nil {
+		return Object{}, err
+	}
+	return s.create(ctx, Object{Kind: "repo", ID: id, Repository: id, Remote: remote, Directory: directory}, nil)
 }
 
 func (s *RepositoryService) CopyWorkspace(ctx context.Context, id, repository string) (Object, error) {
@@ -129,7 +138,7 @@ func (s *RepositoryService) CopyWorkspaceBranch(ctx context.Context, id, reposit
 	if err != nil {
 		return Object{}, err
 	}
-	return s.create(ctx, Object{Kind: "work", ID: id, Repository: repository, Remote: repo.Remote, Branch: branch}, &repo)
+	return s.create(ctx, Object{Kind: "work", ID: id, Repository: repository, Directory: repo.Directory, Remote: repo.Remote, Branch: branch}, &repo)
 }
 
 // Resolve and fetch under the source lock before making an independent copy.
@@ -181,7 +190,7 @@ func (s *RepositoryService) CopyWorkspaceSet(ctx context.Context, id string, rep
 		if err != nil {
 			return Object{}, err
 		}
-		object.Members = append(object.Members, Object{Kind: "work", ID: memberID, Repository: name, Remote: source.Remote, Branch: branch, NativeRef: ref, Owner: owner, State: "creating"})
+		object.Members = append(object.Members, Object{Kind: "work", ID: memberID, Repository: name, Directory: source.directory(), Remote: source.Remote, Branch: branch, NativeRef: ref, Owner: owner, State: "creating"})
 		sources = append(sources, source)
 	}
 	return s.createPreparedSet(ctx, object, func(ctx context.Context, i int, member Object) error {
@@ -193,6 +202,9 @@ func (s *RepositoryService) CopyWorkspaceSet(ctx context.Context, id string, rep
 // publishes only the whole collection. Members never get independent records.
 // Callers hold the service lock throughout preparation.
 func (s *RepositoryService) createPreparedSet(ctx context.Context, object Object, create func(context.Context, int, Object) error, populate func(context.Context, Object) error) (Object, error) {
+	if !validObject(object) {
+		return Object{}, core.ErrIncompatibleState
+	}
 	if err := s.reserve(object); err != nil {
 		return Object{}, err
 	}
@@ -226,8 +238,11 @@ func (s *RepositoryService) createPreparedSet(ctx context.Context, object Object
 }
 
 // MountTarget returns the guest placement for a saved Workspace member.
-// Collections retain their persisted repository IDs, even after a fork.
+// A missing leaf on legacy collection members denotes the original ID.
 func (o Object) MountTarget(member Object) string {
+	if member.Directory != "" {
+		return "/workspace/" + member.Directory
+	}
 	if len(o.Members) == 0 {
 		return "/workspace"
 	}
@@ -242,6 +257,9 @@ func (o Object) Copies() []Object {
 }
 
 func validObject(o Object) bool {
+	if o.Directory != "" && (!ValidDirectory(o.Directory) || len(o.Members) > 0) {
+		return false
+	}
 	if o.RestoredFrom != "" && !validSavedID(o.RestoredFrom) {
 		return false
 	}
@@ -259,7 +277,12 @@ func validObject(o Object) bool {
 		return false
 	}
 	seen := map[string]bool{}
+	directories := map[string]bool{}
 	for _, member := range o.Members {
+		if directories[member.directory()] {
+			return false
+		}
+		directories[member.directory()] = true
 		expectedID := workspaceMemberID(o.ID, member.Repository, member.Owner)
 		if o.RestoredFrom != "" {
 			expectedID = restoredWorkspaceMemberID(o.ID, member.Repository, member.Owner)

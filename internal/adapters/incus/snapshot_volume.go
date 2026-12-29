@@ -35,7 +35,7 @@ func (p snapshotVolumePlan) validate() error {
 		return err
 	}
 	if p.Device != "" || p.Path != "" {
-		if p.SourceKind == "work" && !validWorkspaceAttachment(WorkspaceAttachment{Device: p.Device, Path: p.Path, Pool: p.Pool, Volume: p.Source}) {
+		if p.SourceKind == "work" && !validWorkspaceAttachment(WorkspaceAttachment{Repository: p.SourceID, Device: p.Device, Path: p.Path, Pool: p.Pool, Volume: p.Source}) {
 			return core.ErrInvalidArgument
 		}
 		if p.SourceKind == OCIStoreKind && (p.Device != "persistent-resource" || p.Path != OCIStorePath) {

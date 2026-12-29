@@ -67,7 +67,7 @@ trusted Hostのbuild時通信が必要ですが、その後のEnvironmentのSSH�
 既存インストールの既定設定は保持します。初期準備が中断した場合は
 [初期Imageの復旧](../design/environment-creation.ja.md#初期imageの復旧)に従ってください。
 
-1個なら`/workspace`、複数なら`/workspace/<repository-id>`で編集します。
+新規登録した例の作業先は `/workspace/API` です。既存のマウント先は変わりません。
 自動生成されたIDは`haco repo ls`で確認できます。Git情報も独立しており、
 remoteは`haco://<id>`を使います。Git brokerは自動接続し、Host認証情報はコピーしません。
 `haco open`は最後に開いたEnvironmentへ戻り、まだなければ既定Imageから作成します。
@@ -112,7 +112,7 @@ fetch/pullや承認付きpushは[Git権限](git-workflow.ja.md#gitの権限設�
 **Environment内**で対象リポジトリへ移動します。
 
 ```bash
-cd /workspace
+cd /workspace/API
 git status
 # 編集し、このリポジトリのbuild/testを実行します。
 ```

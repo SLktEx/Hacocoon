@@ -15,8 +15,8 @@ import (
 // SavedWorkspace is trusted catalog metadata, never guest Git configuration.
 // Component retains the exact immutable provider source receipt.
 type SavedWorkspace struct {
-	Component                  core.SnapshotComponent
-	Repository, Remote, Branch string
+	Component                             core.SnapshotComponent
+	Repository, Remote, Branch, Directory string
 }
 
 // SnapshotWorkspaceCatalog serializes source deletion against native copies.
@@ -78,7 +78,7 @@ func (s *RepositoryService) RestoreWorkspaceSelectionWithData(ctx context.Contex
 	}
 	object := Object{Kind: "work", ID: id, Owner: randomID(), State: "creating", RestoredFrom: saved.ID}
 	for _, source := range sources {
-		member := Object{Kind: "work", ID: id, Repository: source.Repository, Remote: source.Remote, Branch: source.Branch, Owner: object.Owner, State: "creating", RestoredFrom: saved.ID}
+		member := Object{Directory: source.Directory, Kind: "work", ID: id, Repository: source.Repository, Remote: source.Remote, Branch: source.Branch, Owner: object.Owner, State: "creating", RestoredFrom: saved.ID}
 		if len(sources) > 1 {
 			member.Owner = randomID()
 			member.ID = restoredWorkspaceMemberID(id, source.Repository, member.Owner)

@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"github.com/SLktEx/Hacocoon/internal/git"
 	"io"
 	"os"
 	"os/signal"
@@ -68,10 +70,11 @@ func repositoryCommand(ctx context.Context, namespace string, args []string, out
 	operation := namespace + " " + args[0]
 	flags := flag.NewFlagSet(operation, flag.ContinueOnError)
 	flags.SetOutput(diagnostic)
-	var branch, repo, save string
+	var branch, repo, save, directory string
 	n := 1
 	switch operation {
 	case "repo add":
+		flags.StringVar(&directory, "directory", "", cliMessage("detail.directory"))
 		n = 2
 	case "workspace create":
 		flags.StringVar(&branch, "branch", "", cliMessage("detail.branch"))
@@ -116,16 +119,35 @@ func repositoryCommand(ctx context.Context, namespace string, args []string, out
 	var err error
 	switch operation {
 	case "repo add":
-		request := controlapi.RepositoryAddRequest{Remote: pos[len(pos)-1]}
+		request := controlapi.RepositoryAddRequest{Directory: directory, Remote: pos[len(pos)-1]}
 		if len(pos) == 2 {
 			request.ID = pos[0]
 		}
 		progress := newRepositoryProgressWriter(diagnostic)
-		result, err = client.AddRepository(ctx, request, progress)
+		added, addErr := client.AddRepository(ctx, request, progress)
+		if errors.Is(addErr, gitrepo.ErrDirectoryConflict) && !jsonOutput && interactiveInput(os.Stdin) {
+			_, _ = fmt.Fprint(diagnostic, cliMessage("source.directory"))
+			if leaf, e := promptLine(os.Stdin); e == nil && gitrepo.ValidDirectory(leaf) {
+				request.Directory = leaf
+				added, addErr = client.AddRepository(ctx, request, progress)
+			}
+		}
+		result, err = added, addErr
+		if err == nil && !jsonOutput {
+			if inventory, e := client.RepositoryManage(ctx, controlapi.RepositoryManageRequest{Operation: "list"}); e == nil {
+				if _, e = fmt.Fprintln(out, "name:", sourceLabel(inventory.Sources, added)); e != nil {
+					return 1
+				}
+			}
+		}
 		if finishErr := progress.Finish(); err == nil && finishErr != nil {
 			err = finishErr
 		}
 	case "workspace create":
+		repo, err = resolveRepoArgs(ctx, client, repo, diagnostic, !jsonOutput)
+		if err != nil {
+			break
+		}
 		request := controlapi.WorkspaceCopyRequest{ID: pos[0], Repository: repo, Branch: branch}
 		if strings.Contains(repo, ",") {
 			request.Repository = ""

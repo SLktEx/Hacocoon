@@ -17,7 +17,7 @@ haco open
 Replace the URLs with your repositories. Normal open prepares independent files,
 uses the default Image and configured storage, creates/reuses the Environment,
 then opens VS Code with Remote-SSH. Use `haco open --client ssh` for a shell.
-Repository credentials stay in trusted Host storage. One repository uses `/workspace`; collections use `/workspace/<repository-id>`.
+Repository credentials stay in trusted Host storage. For this new registration, work in `/workspace/API`. Existing mounts keep their paths.
 
 Follow progress on stderr. If a permission request is pending, review it with
 `haco approve` in another trusted terminal; waiting work continues afterward.
@@ -39,7 +39,7 @@ registration changes affect future Environments only. Use `haco open --new`
 for the current repository set, or `--snapshot SNAPSHOT` for saved data.
 See [creation semantics](../design/environment-creation.md).
 
-Inside the **Env**, edit under `/workspace` and run that repository's build/test
+Inside the **Env**, edit under `/workspace/API` and run that repository's build/test
 commands. For example, in a Go repository: `go build ./...` then `go test ./...`.
 Network/package/Git operations still require the applicable Policy/approval.
 For independent work, create another Environment with `haco open --new [IMAGE]`.

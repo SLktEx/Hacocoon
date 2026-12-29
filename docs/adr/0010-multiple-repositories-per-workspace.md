@@ -10,7 +10,7 @@ as separately leaseable Workspaces. One canonical Workspace lease protects the
 entire collection, so two Environments cannot acquire overlapping subsets.
 Partial preparation retains the manifest and provider ownership for recovery.
 
-The Incus adapter maps members to `/workspace/<repository-id>`. Core still sees
+Legacy members use `/workspace/<repository-id>`. New registrations persist a separate directory name under `/workspace` (#796). Core still sees
 one opaque Workspace identity/path. Existing single-repository Workspaces keep
 their `/workspace` layout. Rootfs files outside member mounts are not Workspace
 data and do not survive runtime replacement.

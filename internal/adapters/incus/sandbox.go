@@ -200,10 +200,14 @@ func (p *SandboxProvider) addWorkspaceDevice(ctx context.Context, ref string, sp
 		if len(attachments) == 0 {
 			return core.ErrIncompatibleState
 		}
+		paths, devices := map[string]bool{}, map[string]bool{}
 		for _, mount := range attachments {
-			if !validWorkspaceAttachment(mount) {
+			if !validWorkspaceAttachment(mount) || paths[mount.Path] || devices[mount.Device] || (len(attachments) > 1 && mount.Path == "/workspace") {
 				return core.ErrIncompatibleState
 			}
+			paths[mount.Path], devices[mount.Device] = true, true
+		}
+		for _, mount := range attachments {
 			args := []string{"config", "device", "add", ref, mount.Device, "disk", "pool=" + mount.Pool, "source=" + mount.Volume, "path=" + mount.Path, "--project", p.project}
 			if spec.ReadOnly {
 				args = append(args, "readonly=true")
