@@ -75,7 +75,7 @@ func init() {
 	set([]string{"env import"}, []cliui.HelpField{field("<file.haco>", "detail.archive_in"), field("[new-env]", "detail.import_name")}, []cliui.HelpField{json})
 	set([]string{"repo add"}, []cliui.HelpField{field("[<id>]", repoDetail), field("<URL>", "detail.remote")}, []cliui.HelpField{field("--directory <name>", "detail.directory")}, "detail.read_access")
 	set([]string{"repo inspect"}, []cliui.HelpField{field("<name>", repoDetail)}, []cliui.HelpField{json})
-	set([]string{"repo delete"}, []cliui.HelpField{field("<id>", repoDetail)}, []cliui.HelpField{yes})
+	set([]string{"repo delete"}, []cliui.HelpField{field("<name>", repoDetail)}, []cliui.HelpField{yes})
 	set([]string{"workspace create"}, []cliui.HelpField{field("<workspace>", "detail.workspace_new")}, []cliui.HelpField{repos, field("--branch <branch>", "detail.branch")})
 	set([]string{"workspace prepare"}, nil, []cliui.HelpField{path, repos, name, base, oci})
 	set([]string{"workspace import"}, []cliui.HelpField{field("<checkout>", "detail.worktree_input")}, []cliui.HelpField{path, name, field("--repo <name>", repoDetail), base, oci})
