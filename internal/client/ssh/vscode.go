@@ -99,7 +99,7 @@ func openVSCode(ctx context.Context, d Desktop, alias string, env core.Environme
 	}
 	install, err := vscode.Resolve(ctx, vscode.Gallery{}, cfg, platform, time.Now().UTC())
 	if err != nil {
-		return err
+		return fmt.Errorf("extension resolution failed before launch; check Marketplace access and version policy, then reopen: %w", err)
 	}
 	var version *exec.Cmd
 	if d.Windows {
@@ -142,7 +142,7 @@ func openVSCode(ctx context.Context, d Desktop, alias string, env core.Environme
 	}
 	result, err := remote(command, bytes.NewReader(plan))
 	if err != nil {
-		return err
+		return fmt.Errorf("editor launched but configuration was not confirmed; check personal settings and retry open: %w", err)
 	}
 	if string(result) != "haco-vscode-applied\n" {
 		return fmt.Errorf("invalid VS Code application receipt")

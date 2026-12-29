@@ -20,7 +20,7 @@ def package(environment: str, output: Path, result: Path, expected=None) -> dict
         if (not isinstance(folders, list) or len(folders) < 2
                 or any(not re.fullmatch(r'/workspace/[A-Za-z0-9_][A-Za-z0-9_.-]*', f) for f in folders)
                 or len(set(folders)) != len(folders)
-                or not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)+\.haco-vscode/[a-f0-9]{64}\.code-workspace', expected['file'])
+                or not re.fullmatch(r'/root/\.haco-vscode/[a-f0-9]{64}\.code-workspace', expected['file'])
                 or not re.fullmatch(r'[a-f0-9]{32}', expected['marker'])):
             raise ValueError('invalid disposable multi-root target')
         fixture['expected'] = expected

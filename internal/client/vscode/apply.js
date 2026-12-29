@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const path = require('path');
 const C = fs.constants;
 const marker = '// Hacocoon managed keys: ';
+const fingerprint = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function directory(parent, name) {
   const child = `/proc/self/fd/${parent}/${name}`;
@@ -28,18 +29,36 @@ function settings(home, desired) {
     let fd = fs.openSync(home, C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW); handles.push(fd);
     for (const name of ['.vscode-server', 'data', 'Machine']) { fd = directory(fd, name); handles.push(fd); }
     const old = readFile(fd, 'settings.json');
-    let body = old, keys = [];
+    let body = old, ownership = {};
     if (body && body.startsWith(marker)) {
       const newline = body.indexOf('\n');
-      keys = JSON.parse(body.slice(marker.length, newline)); body = body.slice(newline + 1);
-      if (!Array.isArray(keys) || keys.some(k => typeof k !== 'string')) throw new Error('invalid ownership');
+      ownership = JSON.parse(body.slice(marker.length, newline)); body = body.slice(newline + 1);
+      if (!ownership || typeof ownership !== 'object') throw new Error('invalid ownership');
     }
     const current = body && body.trim() ? JSON.parse(body) : {};
     if (!current || typeof current !== 'object' || Array.isArray(current)) throw new Error('invalid settings');
-    for (const k of keys) delete current[k];
+    if (Array.isArray(ownership)) {
+      // Legacy markers contain keys only.
+      if (ownership.some(k => typeof k !== 'string')) throw new Error('invalid ownership');
+      for (const k of ownership) delete current[k];
+    } else {
+      for (const [k, hash] of Object.entries(ownership)) {
+        if (Object.hasOwn(current, k) && fingerprint(current[k]) === hash) delete current[k];
+      }
+    }
+    const managed = Object.create(null);
     // defineProperty treats __proto__ as a setting name, never as a prototype.
-    for (const [k, v] of Object.entries(desired)) Object.defineProperty(current, k, {value: v, enumerable: true, configurable: true, writable: true});
-    const next = marker + JSON.stringify(Object.keys(desired)) + '\n' + JSON.stringify(current, null, 2) + '\n';
+    for (const [k, v] of Object.entries(desired)) {
+      if (Object.hasOwn(current, k)) {
+        if (!require('util').isDeepStrictEqual(current[k], v)) throw new Error('personal setting conflict');
+        continue; // Equal personal settings are never adopted.
+      }
+      managed[k] = fingerprint(v);
+      Object.defineProperty(current, k, {value: v, enumerable: true, configurable: true, writable: true});
+    }
+    if (!Object.keys(managed).length && !(old && old.startsWith(marker))) return;
+    const next = marker + JSON.stringify(managed) + '\n' + JSON.stringify(current, null, 2) + '\n';
+    if (Buffer.byteLength(next) > 2 * 1024 * 1024) throw new Error('settings too large');
     if (next === old) return;
     const temp = `/proc/self/fd/${fd}/.haco-${crypto.randomBytes(16).toString('hex')}`;
     const file = fs.openSync(temp, C.O_WRONLY | C.O_CREAT | C.O_EXCL, 0o600);

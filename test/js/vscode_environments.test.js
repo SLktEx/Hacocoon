@@ -9,7 +9,7 @@ const env = {
   workspace: { id: 'work' }, access_mode: 'ro'
 };
 
-function fixture(list = [env]) {
+function fixture(list = [env], stderr) {
   const calls = [], messages = [];
   const show = message => messages.push(message);
   const vscode = {
@@ -24,7 +24,7 @@ function fixture(list = [env]) {
     calls.push(args);
     if (args[1] === 'list') return list;
     if (args[1] === 'status') return { environment: env, state: 'stopped' };
-    if (args[0] === 'open') throw new Error('secret');
+    if (args[0] === 'open') throw Object.assign(new Error('secret'), {stderr});
   });
   return { vscode, run, calls, messages };
 }
@@ -79,4 +79,17 @@ test('Windows and Linux use fixed local executables and ignore workspace setting
   ]);
   assert.deepEqual(await launcher(vscode, 'linux', {}, capture)('env', 'list', '--json'),
     ['/usr/local/bin/haco', 'env', 'list', '--json']);
+});
+
+test('reports the failure stage without publishing raw CLI output', async () => {
+  for (const [detail, hint] of [
+    ['editor launched but configuration was not confirmed', /VS Code started/],
+    ['cannot verify all Workspace mounts', /repository mounts/],
+    ['extension resolution failed before launch', /version policy/]
+  ]) {
+    const { run, messages } = fixture([env], detail + ' secret');
+    await run();
+    assert.match(messages[0], hint);
+    assert.doesNotMatch(messages[0], /secret/);
+  }
 });

@@ -93,7 +93,16 @@ function command(vscode, localUI, createLauncher = launcher) {
       }
       failure = 'Cannot open ' + picked.label + '. Refresh the selection and check haco doctor and haco approve --list.';
       await progress('Hacocoon: Opening ' + picked.label, () => haco('open', '--selection=' + picked.token));
-    } catch {
+    } catch (error) {
+      // Only recognize fixed CLI diagnostics. Never display captured SSH output.
+      const diagnostic = typeof error?.stderr === 'string' ? error.stderr : '';
+      if (diagnostic.includes('editor launched but configuration was not confirmed')) {
+        failure = 'VS Code started. Remote settings or extensions could not be confirmed. Check Remote-SSH, personal settings conflicts and Marketplace access, then reopen.';
+      } else if (diagnostic.includes('extension resolution failed before launch')) {
+        failure = 'Check Marketplace access and extension version policy, then reopen the Environment.';
+      } else if (diagnostic.includes('cannot verify all Workspace mounts')) {
+        failure = 'Check all repository mounts and conflicts in /root/.haco-vscode, then reopen the Environment.';
+      }
       void window.showErrorMessage(failure);
     } finally {
       busy = false;
