@@ -201,7 +201,8 @@ exports.activate = function (context) {
             const ext = vscode.extensions.getExtension(id);
             return ext?.extensionKind === vscode.ExtensionKind.Workspace && ext.packageJSON.version === version;
           });
-        for (let i = 0; i < 120 && !finished && !matches(); i++) {
+        for (let i = 0; i < 120 && !matches(); i++) {
+          if (finished) return;
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
         if (!matches()) throw new Error('remote configuration mismatch');

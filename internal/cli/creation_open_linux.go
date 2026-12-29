@@ -68,21 +68,26 @@ func runOpen(args []string) int {
 	return openExistingOrNew(args, nil)
 }
 
+func verifyOpenSelection(ctx context.Context, client *controlapi.Client, chosen *core.Environment) error {
+	if chosen == nil {
+		return nil
+	}
+	status, err := client.EnvironmentStatus(ctx, chosen.Name)
+	if err != nil {
+		return err
+	}
+	return sshclient.CheckSelection(*chosen, status.Environment)
+}
+
 func openExistingOrNew(args []string, chosen *core.Environment) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	client := controlapi.NewDefaultClient()
-	if chosen != nil {
-		status, err := client.EnvironmentStatus(ctx, chosen.Name)
-		if err == nil {
-			err = sshclient.CheckSelection(*chosen, status.Environment)
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "haco:", err)
-			return 1
-		}
+	if err := verifyOpenSelection(ctx, client, chosen); err != nil {
+		fmt.Fprintln(os.Stderr, "haco:", err)
+		return 1
 	}
 	return openCreationCommand(ctx, client, args, os.Stdout, os.Stderr, func(env core.Environment, selected string) int {
 		if chosen != nil {

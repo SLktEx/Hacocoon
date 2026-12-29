@@ -41,7 +41,7 @@ function selection({ name, workspace, access_mode, runtime_ref, created_at }) {
 async function choices(haco) {
   const list = await haco('env', 'list', '--json') ?? [];
   const items = list.map(env => ({
-    label: env.name, detail: 'Workspace: ' + env.workspace.id.replaceAll('$(', '\\$('), token: selection(env)
+    label: env.name, detail: 'Workspace: ' + env.workspace.id.replaceAll('$(', String.raw`\$(`), token: selection(env)
   }));
   // Status is advisory. Bound simultaneous WSL launches and ignore stale observations.
   const queue = items.entries();

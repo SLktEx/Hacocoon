@@ -1,17 +1,26 @@
 package sshclient
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/SLktEx/Hacocoon/internal/controller/api"
+	"github.com/SLktEx/Hacocoon/internal/controller/transport"
+	"github.com/SLktEx/Hacocoon/internal/core"
+	"github.com/SLktEx/Hacocoon/internal/workspace"
 )
 
-func TestManagedWorkspacePublication(t *testing.T) {
-	home := t.TempDir()
-	remote := func(script string, stdin io.Reader) ([]byte, error) {
+func guestFixture(t *testing.T, home string) func(string, io.Reader) ([]byte, error) {
+	t.Helper()
+	return func(script string, stdin io.Reader) ([]byte, error) {
 		// Substitute only the privileged guest filesystem and mount probe.
 		script = strings.ReplaceAll(script, "/root", home)
 		script = strings.ReplaceAll(script, "/workspace", home+"/workspace")
@@ -29,6 +38,11 @@ func TestManagedWorkspacePublication(t *testing.T) {
 		c.Env = []string{"HOME=" + home}
 		return c.Output()
 	}
+}
+
+func TestManagedWorkspacePublication(t *testing.T) {
+	home := t.TempDir()
+	remote := guestFixture(t, home)
 	roots := []string{"/workspace/Repo", "/workspace/repo", "/workspace/legacy-id"}
 	for _, root := range roots {
 		if err := os.MkdirAll(home+root, 0700); err != nil {
@@ -76,5 +90,51 @@ func TestManagedWorkspacePublication(t *testing.T) {
 	}
 	if _, _, err := prepareTarget(roots[:2], remote); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceLayoutRequiresAllOwnedMounts(t *testing.T) {
+	env := selectedFixtureEnvironment()
+	env.Workspace.Path = "managed:project"
+	w := workspace.ManagedWorkspace{
+		Workspace: env.Workspace, Name: "project", State: "ready", Environments: []string{env.Name},
+		Repositories: []string{"A", "B"}, Mounts: []string{"/workspace/A", "/workspace/B"},
+	}
+	partial := w
+	partial.Workspace.ID = "other"
+	partial.Mounts = w.Mounts[:1]
+	server := control.NewServer()
+	if err := server.Register(controlapi.MethodManagedWorkspace, func(context.Context, json.RawMessage) (any, error) {
+		return []workspace.ManagedWorkspace{partial, w}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "control.sock")
+	t.Setenv("HACO_CONTROL_SOCKET", socket)
+	ctx := t.Context()
+	if _, _, err := workspaceLayout(ctx, env); err == nil {
+		t.Fatal("unavailable controller accepted")
+	}
+	listener, err := control.ListenUnix(socket, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = server.Serve(ctx, listener)
+	}()
+	t.Cleanup(func() { <-done })
+	project, roots, err := workspaceLayout(ctx, env)
+	if err != nil || project != "project" || !slices.Equal(roots, w.Mounts) {
+		t.Fatal(project, roots, err)
+	}
+	env.Workspace = partial.Workspace
+	if _, _, err := workspaceLayout(ctx, env); err == nil || !strings.Contains(err.Error(), "missing Workspace mounts") {
+		t.Fatal("partial mounts accepted", err)
+	}
+	env.Name = "different"
+	if _, _, err := workspaceLayout(ctx, env); !errors.Is(err, core.ErrCapabilityStale) {
+		t.Fatal("wrong environment accepted", err)
 	}
 }
