@@ -32,6 +32,20 @@ func runEnvironment(args []string) int {
 	return environmentCommand(ctx, args, os.Stdout, os.Stderr)
 }
 
+// An empty preference leaves the provider's built-in fallback intact. Never
+// treat a failed preference read or an unavailable selected Image as absence.
+func environmentCreateBase(ctx context.Context, client *controlapi.Client, explicit core.BaseName) (core.BaseName, error) {
+	if explicit != "" {
+		return explicit, nil
+	}
+	image, err := client.DefaultImage(ctx, "")
+	if err != nil || image == "" {
+		return "", err
+	}
+	_, err = client.InspectBase(ctx, image)
+	return image, err
+}
+
 func environmentCommand(ctx context.Context, args []string, out, diagnostic io.Writer) int {
 	if len(args) > 0 && args[0] == "exec" {
 		return execCommand(ctx, controlapi.NewDefaultClient(), args[1:], os.Stdin, out, diagnostic)
@@ -140,7 +154,13 @@ func environmentCommand(ctx context.Context, args []string, out, diagnostic io.W
 	case "forward":
 		result, err = client.ForwardEnvironment(ctx, pos[0], core.LocalPortRequest{Protocol: protocol, HostPort: port, TargetPort: targetPort})
 	case "create":
-		result, err = client.CreateEnvironment(ctx, controlapi.EnvironmentCreateRequest{DNSMode: core.DNSMode(dnsMode), Name: pos[0], WorkspacePath: workspace, Base: core.BaseName(base), PersistentResource: resource, SkipDefaultResource: noOCI})
+		image, resolveErr := environmentCreateBase(ctx, client, core.BaseName(base))
+		if resolveErr != nil {
+			_, _ = fmt.Fprintf(diagnostic, "[failed] operation=environment_create stage=default_image reason=%s\n", dailyFailureReason(resolveErr))
+			_, _ = fmt.Fprintln(diagnostic, cliMessage("env.default_image_failed"))
+			return 1
+		}
+		result, err = client.CreateEnvironment(ctx, controlapi.EnvironmentCreateRequest{DNSMode: core.DNSMode(dnsMode), Name: pos[0], WorkspacePath: workspace, Base: image, PersistentResource: resource, SkipDefaultResource: noOCI})
 		if err == nil && strings.HasPrefix(workspace, "managed:") {
 			connectErr := client.ConnectGit(ctx, pos[0])
 			if connectErr != nil && !isUnsupportedControllerError(connectErr) {

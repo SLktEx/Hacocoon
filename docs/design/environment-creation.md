@@ -29,6 +29,25 @@ stores `default_image` and `last_opened`. These are references, not new resource
 types. Existing Environment revisions never change when the preference changes.
 
 
+For `haco env create --workspace PATH NAME`, an explicit `--base IMAGE`
+wins without reading the preference. Otherwise the CLI inspects the configured
+Image before requesting creation. An unreadable preference or a missing or
+invalid configured Image stops creation. Only an empty preference leaves
+selection to the provider (Incus uses `haco/ubuntu-26.04`).
+
+For example, with an existing `my-tools` Image and a Host Workspace at `/work`:
+
+```bash
+haco image default
+haco image default my-tools
+haco env create --workspace /work dev
+haco image default haco/ubuntu-26.04
+```
+
+The last command explicitly selects the raw built-in Image. To restore the
+setup-selected SSH-ready Image instead, use the name printed by the first
+command. The preference is shared with `haco open --new`.
+
 Catalog version 17 adds these references and ownership fields. Version 16 upgrades
 without changing existing Environment lifetimes. Existing installations with no
 default can run setup or `haco image default IMAGE`; old binaries reject the new
