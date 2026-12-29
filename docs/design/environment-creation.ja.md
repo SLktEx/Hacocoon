@@ -26,6 +26,23 @@ Host初回セットアップは管理対象のOpenSSH Baseを準備し、未設�
 新しいresource種別ではなく参照設定です。既存EnvironmentのImageは変わりません。
 
 
+`haco env create --workspace PATH NAME`では、`--base IMAGE`があれば既定値を
+読まずに指定したBaseを使います。省略時はCLIが既定Imageを確認してから作成を要求します。
+設定を読めない場合や指定先が無効・削除済みの場合は作成を中止します。
+未設定の場合だけプロバイダーの既定値（Incusでは`haco/ubuntu-26.04`）を使います。
+
+Hostに作業先`/work`とImage`my-tools`がある場合の例です。
+
+```bash
+haco image default
+haco image default my-tools
+haco env create --workspace /work dev
+haco image default haco/ubuntu-26.04
+```
+
+最後の行は組み込みの素のImageに戻す操作です。セットアップ時のSSH対応Imageに戻す場合は、
+最初のコマンドで確認した名前を指定します。この設定は`haco open --new`と共通です。
+
 Catalog version 17で参照と所有フィールドを追加します。Version 16からの更新では
 既存Environmentのデータ寿命を変更しません。既定Imageが未設定の既存環境では
 setupまたは`haco image default IMAGE`を実行します。旧バイナリは新catalogを拒否し、

@@ -1,6 +1,7 @@
 package cliui
 
 var commandCatalog = map[string]translation{
+	"env.default_image_failed":                {"Cannot resolve the default Base. Check haco image default, select an existing Image with haco image default IMAGE, or specify --base IMAGE.", "既定のBaseを解決できません。haco image default で確認し、haco image default IMAGE で既存のImageを選ぶか、--base IMAGE を指定してください。"},
 	"reclaim.value.true":                      {"true", "はい"},
 	"reclaim.value.false":                     {"false", "いいえ"},
 	"reclaim.text.usage":                      {"Usage: haco reclaim [--yes | --status | --review [--yes]]", "使い方: haco reclaim [--yes | --status | --review [--yes]]"},
