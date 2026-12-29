@@ -5,6 +5,7 @@ package sshclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -92,7 +93,7 @@ func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
 		}
 		return nil
 	}
-	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, checkCurrent, launch); err != core.ErrIncompatibleState || launches != 2 {
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, checkCurrent, launch); !errors.Is(err, core.ErrIncompatibleState) || launches != 2 {
 		t.Fatal("stale settings reached SSH", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "plan.json")); !os.IsNotExist(err) {
