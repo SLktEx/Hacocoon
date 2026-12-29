@@ -47,3 +47,4 @@ HACO_BUNDLE_ROOT="$SCRIPT_DIR" sh "$SCRIPT_DIR/install.sh" "$HACO_REQUESTED_VERS
 # post: native Ubuntu deliberately keeps the user's login shell unchanged.
 printf '%s\n' 'Hacocoon native Ubuntu setup complete.'
 printf '%s\n' 'Enter the trusted Host explicitly with: haco host shell'
+printf '%s\n' 'Optional VS Code integration (from this installer directory): code --install-extension ./hacocoon-environments.vsix'

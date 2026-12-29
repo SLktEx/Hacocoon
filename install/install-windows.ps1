@@ -960,6 +960,7 @@ if ($SkipIncus) {
     Write-Host "-SkipIncus was used; automatic haco-host entry was not configured."
 } else {
     Write-Host "Next: wsl -d $InstanceName"
+    Write-Host "Optional VS Code integration (from this installer directory): code --install-extension ./hacocoon-environments.vsix"
     $quotedTunnel = $installedTunnel.Replace("'", "''")
     Write-Host "Windows TCP forwarding help: & '$quotedTunnel' --distribution '$InstanceName' --help"
     Write-Host "Physical Host recovery: wsl -d $InstanceName -u root"

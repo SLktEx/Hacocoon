@@ -225,6 +225,15 @@ func (s *RepositoryService) createPreparedSet(ctx context.Context, object Object
 	return object, nil
 }
 
+// MountTarget returns the guest placement for a saved Workspace member.
+// Collections retain their persisted repository IDs, even after a fork.
+func (o Object) MountTarget(member Object) string {
+	if len(o.Members) == 0 {
+		return "/workspace"
+	}
+	return "/workspace/" + member.Repository
+}
+
 func (o Object) Copies() []Object {
 	if len(o.Members) != 0 {
 		return o.Members

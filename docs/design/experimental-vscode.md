@@ -39,8 +39,11 @@ retain the Env, settings and already installed extensions. Subsequent opens
 reconcile selected versions; compatibility failures never choose an unreviewed
 latest release. Existing UI changes/auto-updates are outside continuous enforcement.
 
-All configurations are common Remote settings for the Env/Workspace. No repository
-Folder Settings, `.vscode/settings.json` or `.code-workspace` file is generated.
+Host profiles produce one set of Remote settings per Environment. Repository
+Folder Settings stay in their original scope. The adapter publishes a content-addressed
+`.code-workspace` under `/root/.haco-vscode` for multiple mounts, even without YAML.
+It checks every mount and refuses conflicting files. Reopening after membership changes
+selects the new file or `/workspace`. Previous files remain to protect local edits.
 Credentials remain with SSH Agent/Credential Store and existing trusted credential
 owners. Future UI may expose state and references, not credential material.
 See [ADR 0078](../adr/0078-experimental-vscode-ownership.md) for rejected alternatives.

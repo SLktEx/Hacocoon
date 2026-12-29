@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -90,12 +91,17 @@ with tempfile.TemporaryDirectory() as temp:
                 "incus-lts.sh",
                 "setup-wsl-host-interop.py",
                 "incus-boot-guard.py",
+                "hacocoon-environments.vsix",
                 archive_name,
                 "checksums.txt",
                 "VERSION",
             ]
             if names != expected:
                 raise SystemExit(f"unexpected Windows {arch} package: {names!r}")
+            vsix = zf.read("hacocoon-environments.vsix")
+            with zipfile.ZipFile(io.BytesIO(vsix)) as extension:
+                for name in ("package.json", "extension.js"):
+                    assert extension.read("extension/" + name) == (ROOT / "clients/vscode-environments" / name).read_bytes()
             for forbidden in ("haco-windows.cmd", "haco-windows.ps1"):
                 if forbidden in names:
                     raise SystemExit(f"Windows {arch} package unexpectedly contains native haco launcher {forbidden}")
@@ -170,7 +176,8 @@ with tempfile.TemporaryDirectory() as temp:
 
         with tarfile.open(out / f"hacocoon-ubuntu-{arch}.tar.gz", "r:gz") as tf:
             names = tf.getnames()
-            expected = ["install-ubuntu.sh", "install.sh", "incus-lts.sh", "setup-wsl-host-interop.py", "incus-boot-guard.py", archive_name, "checksums.txt", "VERSION"]
+            expected = ["install-ubuntu.sh", "install.sh", "incus-lts.sh", "setup-wsl-host-interop.py", "incus-boot-guard.py", "hacocoon-environments.vsix", archive_name, "checksums.txt", "VERSION"]
+            assert tf.extractfile("hacocoon-environments.vsix").read() == vsix
             if names != expected:
                 raise SystemExit(f"unexpected Ubuntu {arch} package: {names!r}")
             if f"haco_linux_{other}.tar.gz" in names:

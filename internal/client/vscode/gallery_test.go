@@ -95,6 +95,25 @@ func payload(id string, versions []Release) string {
 	return string(b)
 }
 
+func TestGalleryRetriesTemporaryOutage(t *testing.T) {
+	g := gallery(t, func(id string) string {
+		return payload(id, []Release{release("1.2.3", 31, false, "")})
+	})
+	original := g.Client.Transport
+	calls := 0
+	g.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			_ = r.Body.Close()
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		}
+		return original.RoundTrip(r)
+	})
+	if releases, err := g.Releases(context.Background(), "a.b"); err != nil || calls != 2 || len(releases) != 1 {
+		t.Fatal(releases, err, calls)
+	}
+}
+
 func TestGalleryIdentityAndDependencyPolicy(t *testing.T) {
 	g := gallery(t, func(id string) string {
 		r := release("1.0.0", 30, false, "")

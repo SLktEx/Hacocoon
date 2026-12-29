@@ -73,6 +73,24 @@ remoteは`haco://<id>`を使います。Git brokerは自動接続し、Host認�
 `haco open`は最後に開いたEnvironmentへ戻り、まだなければ既定Imageから作成します。
 `haco image default [IMAGE]`で既定値を確認・変更し、`haco open --new [IMAGE]`で新しい作業を始めます。
 
+## VS Codeから既存の環境を開く
+
+WindowsまたはLinuxのデスクトップ側で、インストーラーを展開したディレクトリから
+`code --install-extension ./hacocoon-environments.vsix`を一度実行します。
+安定版VS Code 1.100以降を使用します。WindowsでWSLのディストリビューション名が
+`Hacocoon`と異なる場合はユーザー設定`hacocoon.environments.wslDistribution`に指定します。
+
+空のローカルウィンドウで **Ctrl+Alt+H** を押すか、コマンド **Hacocoon: Open Environment**
+またはRemote Explorerのタイトルのボタンを使います。Workspace ID、状態、アクセスモードを
+確認して環境を選ぶと、停止中なら再開し、`/workspace`または全repoを含むマルチルート
+ワークスペースを開きます。認証、承認、Workspace Trustの確認には通常どおり対応します。
+
+標準のSSHホスト行では空のウィンドウが開くことがあります。Remote Explorerのフォルダー履歴や
+Open Recentは保存したパスを開きます。repo構成や[設定](../reference/experimental-vscode.ja.md)
+の変更後、選択した環境の入れ替わり、Marketplace障害からの復旧後はHacocoonコマンドで
+選び直します。作成に失敗した場合はマウントと`/root/.haco-vscode`の競合を確認し、
+編集したファイルを別に保存してから再試行してください。
+
 ## 必要な権限を確認する
 
 openは通信やGitの権限を与えません。承認待ちは別の**信頼された管理端末**で

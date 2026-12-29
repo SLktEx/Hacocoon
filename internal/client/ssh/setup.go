@@ -67,7 +67,7 @@ func ResolveDesktop(ctx context.Context) (Desktop, error) {
 // SetupSelected checks the displayed identity before local changes and at each
 // subsequent status observation in the ordinary setup path.
 func SetupSelected(ctx context.Context, c Controller, d Desktop, selected core.Environment) (string, error) {
-	if !namePattern.MatchString(selected.Name) || selected.RuntimeRef == "" || selected.CreatedAt.IsZero() || selected.Workspace.ID == "" {
+	if !ValidSelection(selected) {
 		return "", core.ErrInvalidArgument
 	}
 	guarded := selectedController{Controller: c, selected: selected}
@@ -87,11 +87,27 @@ func (c selectedController) EnvironmentStatus(ctx context.Context, name string) 
 	if err != nil {
 		return status, err
 	}
-	expected, actual := c.selected, status.Environment
-	if actual.Name != expected.Name || actual.RuntimeRef != expected.RuntimeRef || !actual.CreatedAt.Equal(expected.CreatedAt) || actual.Workspace.ID != expected.Workspace.ID || actual.AccessMode != expected.AccessMode {
-		return core.EnvironmentStatus{}, fmt.Errorf("selected Environment changed; select it again: %w", core.ErrIncompatibleState)
+	if err := CheckSelection(c.selected, status.Environment); err != nil {
+		return core.EnvironmentStatus{}, err
 	}
 	return status, nil
+}
+
+// ValidSelection requires an instance identity before any by-name request.
+func ValidSelection(env core.Environment) bool {
+	return namePattern.MatchString(env.Name) && env.RuntimeRef != "" && env.Workspace.ID != "" && !env.CreatedAt.IsZero()
+}
+
+// CheckSelection compares the picker identity only. Other fields, including
+// paths and attachments, must come from the authoritative controller response.
+func CheckSelection(expected, actual core.Environment) error {
+	if !ValidSelection(expected) {
+		return core.ErrInvalidArgument
+	}
+	if actual.Name != expected.Name || actual.RuntimeRef != expected.RuntimeRef || !actual.CreatedAt.Equal(expected.CreatedAt) || actual.Workspace.ID != expected.Workspace.ID || actual.AccessMode != expected.AccessMode {
+		return fmt.Errorf("selected Environment changed; select it again: %w", core.ErrIncompatibleState)
+	}
+	return nil
 }
 
 func Setup(ctx context.Context, c Controller, d Desktop, name string) (alias string, resultErr error) {

@@ -130,6 +130,24 @@ func (g Gallery) Releases(ctx context.Context, id string) ([]Release, error) {
 		client = &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	response, err := client.Do(req)
+	// This POST is a read-only metadata query. Retry one transient outage,
+	// never a policy or validation failure. Respect explicit server backoff
+	// by leaving retry timing to the next open in that case.
+	if err == nil && response.Header.Get("Retry-After") == "" &&
+		(response.StatusCode == http.StatusBadGateway || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusGatewayTimeout) {
+		_ = response.Body.Close()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+		retry := req.Clone(ctx)
+		retry.Body, err = req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		response, err = client.Do(retry)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("extension gallery request failed")
 	}

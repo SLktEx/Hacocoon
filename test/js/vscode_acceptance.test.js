@@ -9,6 +9,8 @@ const source = fs.readFileSync(path.join(__dirname, '../../tools/vscode-acceptan
 async function observe(options = {}) {
   const fixture = {authority: 'ssh-remote+haco-win-ssh-0123456789abcdef', nonce: 'ab'.repeat(16), result: '/result'};
   const files = new Map([['/workspace/windows-marker', Buffer.from(options.badMarker ? 'wrong' : 'windows-workspace-ok')]]);
+  fixture.expected = options.expected;
+  for (const root of options.roots || []) files.set(root + '/windows-marker', Buffer.from(options.marker || 'wrong'));
   const publications = new Map();
   const calls = [];
   const operation = name => {
@@ -18,10 +20,14 @@ async function observe(options = {}) {
   let shown = false, terminal = false, disposed = false, closed = false;
   const folder = {scheme: 'vscode-remote', authority: fixture.authority, path: '/workspace', ...options.uri};
   const api = {
-    UIKind: { Desktop: 1 }, ViewColumn: {Active: -1}, ExtensionKind: { UI: 1 }, version: 'fixture', env: {uiKind: 1, remoteName: options.remoteName || 'ssh-remote'},
+    extensions: {getExtension: () => ({extensionKind: 2, packageJSON: {version: '1.0.0'}})},
+    UIKind: { Desktop: 1 }, ViewColumn: {Active: -1}, ExtensionKind: { UI: 1, Workspace: 2 }, version: 'fixture', env: {uiKind: 1, remoteName: options.remoteName || 'ssh-remote'},
     Uri: {joinPath: (uri, name) => ({...uri, path: uri.path + '/' + name})},
     workspace: {
-      isTrusted: true, workspaceFolders: options.noFolder ? [] : [{uri: folder}],
+      isTrusted: true, workspaceFile: options.file && {...folder, path: options.file},
+      getConfiguration: () => ({get: () => 2}),
+      workspaceFolders: options.noFolder ? [] : (options.roots || ['/workspace']).map(path =>
+        ({uri: {...folder, path, ...options.uri}})),
       fs: {
         readFile: async uri => {
           operation('marker-read');
@@ -50,8 +56,9 @@ async function observe(options = {}) {
         return {
           sendText: command => {
             assert.ok(command.includes('test ! -e /init && test ! -e /run/WSL'));
-            assert.ok(command.includes('cat /workspace/.haco-editor-' + fixture.nonce));
-            if (!options.noTerminal) files.set('/workspace/.haco-terminal-' + fixture.nonce,
+            assert.ok(command.includes('cat ' + cwd.path + '/.haco-editor-' + fixture.nonce));
+            for (const path of fixture.expected?.folders || []) assert.ok(command.includes("git -C '" + path + "'"));
+            if (!options.noTerminal) files.set(cwd.path + '/.haco-terminal-' + fixture.nonce,
               Buffer.from(options.badTerminal ? 'wrong' : fixture.nonce));
           },
           dispose: () => { if (options.disposeFailure) throw Error("secret disposal error"); disposed = true; }
@@ -279,4 +286,21 @@ test('diagnostic marker write failures preserve filesystem failure and cleanup',
   assert.equal(r.result.filesystemFailure.suboperation, 'editor-open');
   assert.equal(r.result.reviewDiagnostics.cleanup, true);
   assert.equal(r.files.size, 1);
+});
+
+test('multi-root requires exact workspace, every repo, marker, settings and extension', async () => {
+  const roots = ['/workspace/Backend', '/workspace/team-b-backend'];
+  const file = '/home/dev/.haco-vscode/' + 'a'.repeat(64) + '.code-workspace';
+  const marker = 'c'.repeat(32);
+  const expected = {folders: roots, file, marker, settings: {'editor.tabSize': 2}, extensions: {'a.b': '1.0.0'}};
+  const options = {roots, file, marker, expected};
+  assert.equal((await observe(options)).result.status, 'passed');
+  for (const change of [{file: undefined}, {file: '/wrong'}, {roots: roots.slice(0, 1)},
+    {roots: [roots[0], roots[0]]}, {roots: [...roots, '/extra']}]) {
+    assert.equal((await observe({...options, ...change})).terminal, false);
+  }
+  for (const change of [{marker: 'wrong'}, {expected: {...expected, settings: {x: 1}}},
+    {expected: {...expected, extensions: {'a.b': '1.1.0'}}}]) {
+    assert.equal((await observe({...options, ...change})).result.status, 'failed');
+  }
 });

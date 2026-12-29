@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/experimental"
 )
 
@@ -52,15 +53,19 @@ func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
 	if err := s.Replace(ctx, snap.Revision, object); err != nil {
 		t.Fatal(err)
 	}
+	verify := func() error { return nil }
 	launches := 0
-	launch := func(editor string) error {
+	launch := func(editor, flag, uri string) error {
+		if flag != "--folder-uri" || uri != "vscode-remote://ssh-remote+haco-test/workspace" {
+			t.Fatal(flag, uri)
+		}
 		if editor != filepath.Join(bin, "code") {
 			t.Fatal(editor)
 		}
 		launches++
 		return nil
 	}
-	if err := OpenVSCode(ctx, Desktop{}, "haco-test", launch); err != nil {
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, verify, launch); err != nil {
 		t.Fatal(err)
 	}
 	if launches != 1 {
@@ -74,16 +79,29 @@ func TestOpenVSCodeAppliesOnlySubtreeOverSSH(t *testing.T) {
 	if json.Unmarshal(b, &plan) != nil || len(plan) != 2 || plan["settings"].(map[string]any)["test.data"] != "$(touch /tmp/not-code)" {
 		t.Fatal("subtree data was not preserved")
 	}
-	if err := OpenVSCode(ctx, Desktop{}, "--evil", launch); err == nil || launches != 1 {
+	if err := openVSCode(ctx, Desktop{}, "--evil", core.Environment{}, verify, launch); err == nil || launches != 1 {
 		t.Fatal("invalid alias reached launch")
-	}
-	if err := os.Remove(s.Path); err != nil {
-		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, "plan.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := OpenVSCode(ctx, Desktop{}, "haco-test", launch); err != nil || launches != 2 {
+	// A replacement after launch must not receive the selected settings.
+	checkCurrent := func() error {
+		if launches > 1 {
+			return core.ErrIncompatibleState
+		}
+		return nil
+	}
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, checkCurrent, launch); err != core.ErrIncompatibleState || launches != 2 {
+		t.Fatal("stale settings reached SSH", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "plan.json")); !os.IsNotExist(err) {
+		t.Fatal("applied settings to a replacement")
+	}
+	if err := os.Remove(s.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := openVSCode(ctx, Desktop{}, "haco-test", core.Environment{}, verify, launch); err != nil || launches != 3 {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "plan.json")); !os.IsNotExist(err) {

@@ -79,7 +79,7 @@ func openWorkspaceDirectory(args []string) int {
 	selectedArgs := flags.Args()
 	var preparedEnvironment *core.Environment
 	pathMode := len(selectedArgs) == 1 && workspacePath(selectedArgs[0])
-	if *selectEnvironment && (len(selectedArgs) != 0 || *selected == "none" || *jsonOutput) {
+	if *selectEnvironment && (portSet || len(selectedArgs) != 0 || *selected == "none" || *jsonOutput) {
 		flags.Usage()
 		return 2
 	}
@@ -115,7 +115,7 @@ func openWorkspaceDirectory(args []string) int {
 			fmt.Fprintln(os.Stderr, "haco:", err)
 			return 2
 		}
-		return runOpen([]string{"--client", *selected, chosen.Name})
+		return openExistingOrNew([]string{"--client", *selected, chosen.Name}, &chosen)
 	}
 	if pathMode {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
@@ -218,15 +218,11 @@ func setupDesktopSSHSelected(args []string, launch string, selectedEnvironment *
 		}
 		return 0
 	}
-	err = sshclient.OpenVSCode(ctx, desktop, alias, func(executable string) error {
-		// The desktop outlives this CLI without retaining its command streams.
-		command := exec.Command(executable, "--folder-uri", "vscode-remote://ssh-remote+"+alias+"/workspace")
-		fmt.Fprintln(os.Stderr, "[running] editor_launch")
-		if err := command.Start(); err != nil {
-			return err
-		}
-		return command.Process.Release()
-	})
+	if selectedEnvironment == nil {
+		return dailyFailure(os.Stderr, "open", "editor_launch", name, core.ErrInvalidArgument)
+	}
+	fmt.Fprintln(os.Stderr, "[running] editor_launch")
+	err = sshclient.LaunchVSCode(ctx, client, desktop, alias, *selectedEnvironment)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "haco:", err)
 		fmt.Fprintln(os.Stderr, cliMessage("open.editor_retry"))

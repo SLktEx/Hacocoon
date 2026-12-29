@@ -52,6 +52,7 @@ if(a.includes('--install-extension')) {
  const value=a[a.indexOf('--install-extension')+1];
  if(value==='a.fail@1.0.0')process.exit(1);
  const [id,version]=value.split('@'); if(!version)process.exit(3);
+ if(installed[id]===version)process.exit(6);
  installed[id]=version; fs.writeFileSync(p,JSON.stringify(installed));
 } else if(a.includes('--list-extensions'))for(const [id,v]of Object.entries(installed))console.log(id+'@'+v);
 else process.exit(4);`

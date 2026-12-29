@@ -9,8 +9,8 @@ import zipfile
 SOURCE = Path(__file__).resolve().parents[1] / "clients/vscode-notify"
 
 
-def package(output):
-    metadata = json.loads((SOURCE / "package.json").read_text(encoding="utf-8"))
+def package(output, source=SOURCE, files=("package.json", "extension.js", "review.js", "review_panel.js", "media/icon.png", "README.md")):
+    metadata = json.loads((source / "package.json").read_text(encoding="utf-8"))
     namespace = "http://schemas.microsoft.com/developer/vsx-schema/2011"
     ET.register_namespace("", namespace)
     def tag(name):
@@ -30,16 +30,21 @@ def package(output):
     ET.SubElement(assets, tag("Asset"), Type="Microsoft.VisualStudio.Code.Manifest", Path="extension/package.json", Addressable="true")
     content_types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="json" ContentType="application/json"/><Default Extension="js" ContentType="application/javascript"/><Default Extension="png" ContentType="image/png"/><Default Extension="md" ContentType="text/markdown"/><Default Extension="vsixmanifest" ContentType="text/xml"/></Types>'
     with zipfile.ZipFile(output, "x", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("extension.vsixmanifest", ET.tostring(root, encoding="utf-8", xml_declaration=True))
-        archive.writestr("[Content_Types].xml", content_types)
-        for name in ("package.json", "extension.js", "review.js", "review_panel.js", "media/icon.png", "README.md"):
+        def write(name, data):
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
+        write("extension.vsixmanifest", ET.tostring(root, encoding="utf-8", xml_declaration=True))
+        write("[Content_Types].xml", content_types)
+        for name in files:
             if name == "README.md":
                 # Repository-relative links do not exist in an installed VSIX.
-                readme = (SOURCE / name).read_text(encoding="utf-8").replace(
+                readme = (source / name).read_text(encoding="utf-8").replace(
                     "(../../docs/", "(https://github.com/SLktEx/Hacocoon/blob/main/docs/")
-                archive.writestr("extension/" + name, readme)
+                write("extension/" + name, readme)
             else:
-                archive.write(SOURCE / name, "extension/" + name)
+                write("extension/" + name, (source / name).read_bytes())
 
 
 if __name__ == "__main__":

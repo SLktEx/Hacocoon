@@ -26,10 +26,12 @@ func (p repositoryWorkspaceProvider) ListManagedWorkspaces(ctx context.Context) 
 	result := []workspaceapp.ManagedWorkspace{}
 	for _, o := range objects {
 		repos := []string{}
+		var mounts []string
 		for _, member := range o.Copies() {
 			repos = append(repos, member.Repository)
+			mounts = append(mounts, o.MountTarget(member))
 		}
-		result = append(result, workspaceapp.ManagedWorkspace{Name: o.ID, State: o.State, Repositories: repos, Workspace: core.Workspace{ID: core.WorkspaceID("workspace:managed:" + o.Owner), Path: "managed:" + o.ID}})
+		result = append(result, workspaceapp.ManagedWorkspace{Name: o.ID, State: o.State, Repositories: repos, Mounts: mounts, Workspace: core.Workspace{ID: core.WorkspaceID("workspace:managed:" + o.Owner), Path: "managed:" + o.ID}})
 	}
 	return result, nil
 }

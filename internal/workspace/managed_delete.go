@@ -13,6 +13,7 @@ type ManagedWorkspace struct {
 	Name         string         `json:"name"`
 	State        string         `json:"state"`
 	Repositories []string       `json:"repositories"`
+	Mounts       []string       `json:"mounts,omitempty"`
 	Environments []string       `json:"environments"`
 	Snapshots    []string       `json:"independent_snapshots"`
 	Stores       []string       `json:"retained_oci_stores"`

@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/SLktEx/Hacocoon/internal/client/vscode"
+	"github.com/SLktEx/Hacocoon/internal/core"
 	"github.com/SLktEx/Hacocoon/internal/experimental"
 )
 
-// OpenVSCode is the shared ordinary/standalone adapter path. Configuration is
+// openVSCode is the shared ordinary/standalone adapter path. Configuration is
 // read in the trusted invoking Host; only the selected subtree reaches the Env.
-func OpenVSCode(ctx context.Context, d Desktop, alias string, launch func(string) error) error {
+func openVSCode(ctx context.Context, d Desktop, alias string, env core.Environment, verify func() error, launch func(string, string, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	store, err := experimental.DefaultStore()
@@ -34,13 +35,6 @@ func OpenVSCode(ctx context.Context, d Desktop, alias string, launch func(string
 	if err != nil {
 		return err
 	}
-	if !snap.Present {
-		return launch(editor)
-	}
-	cfg, err := experimental.VSCodeFromObject(snap.Object)
-	if err != nil {
-		return err
-	}
 	if !strings.HasPrefix(alias, "haco-") || !namePattern.MatchString(strings.TrimPrefix(alias, "haco-")) {
 		return fmt.Errorf("invalid SSH alias")
 	}
@@ -49,6 +43,9 @@ func OpenVSCode(ctx context.Context, d Desktop, alias string, launch func(string
 		ssh = "ssh.exe"
 	}
 	remote := func(command string, stdin io.Reader) ([]byte, error) {
+		if err := verify(); err != nil {
+			return nil, err
+		}
 		c := exec.CommandContext(ctx, ssh, "-T", "-o", "BatchMode=yes", alias, command)
 		c.Stdin = stdin
 		var out boundedOutput
@@ -57,6 +54,35 @@ func OpenVSCode(ctx context.Context, d Desktop, alias string, launch func(string
 			return nil, fmt.Errorf("VS Code Env preparation failed; inspect Remote-SSH readiness, settings JSON and extension network access")
 		}
 		return out.Bytes(), nil
+	}
+	project, mounts, err := workspaceLayout(ctx, env)
+	if err != nil {
+		return err
+	}
+	flag, target, err := prepareTarget(mounts, remote)
+	if err != nil {
+		return err
+	}
+	open := func() error {
+		if err := verify(); err != nil {
+			return err
+		}
+		return launch(editor, flag, "vscode-remote://ssh-remote+"+alias+target)
+	}
+	if !snap.Present {
+		return open()
+	}
+	cfg, err := experimental.VSCodeFromObject(snap.Object)
+	if err != nil {
+		return err
+	}
+	var base string
+	if env.Base != nil {
+		base = string(env.Base.Name)
+	}
+	cfg, err = cfg.ForWorkspace(base, project)
+	if err != nil {
+		return err
 	}
 	arch, err := remote("uname -m", nil)
 	if err != nil {
@@ -111,7 +137,7 @@ func OpenVSCode(ctx context.Context, d Desktop, alias string, launch func(string
 	if err != nil {
 		return err
 	}
-	if err := launch(editor); err != nil {
+	if err := open(); err != nil {
 		return err
 	}
 	result, err := remote(command, bytes.NewReader(plan))

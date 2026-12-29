@@ -1,0 +1,45 @@
+{
+  "name": "hacocoon-environments",
+  "displayName": "Hacocoon Environments",
+  "description": "Open an installed Hacocoon Environment using Remote-SSH.",
+  "version": "0.1.0",
+  "publisher": "hacocoon",
+  "private": true,
+  "engines": { "vscode": "^1.100.0" },
+  "extensionKind": ["ui"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [{
+      "command": "hacocoon.openEnvironment",
+      "title": "Hacocoon: Open Environment",
+      "icon": "$(remote-explorer)"
+    }],
+    "menus": {
+      "view/title": [{
+        "command": "hacocoon.openEnvironment",
+        "when": "view == remoteTargets",
+        "group": "navigation"
+      }]
+    },
+    "keybindings": [{
+      "command": "hacocoon.openEnvironment",
+      "key": "ctrl+alt+h"
+    }],
+    "configuration": {
+      "title": "Hacocoon Environments",
+      "properties": {
+        "hacocoon.environments.wslDistribution": {
+          "type": "string",
+          "default": "Hacocoon",
+          "scope": "machine",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "description": "Installed Hacocoon WSL distribution (Windows only)."
+        }
+      }
+    }
+  }
+}

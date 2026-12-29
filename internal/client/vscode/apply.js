@@ -40,6 +40,7 @@ function settings(home, desired) {
     // defineProperty treats __proto__ as a setting name, never as a prototype.
     for (const [k, v] of Object.entries(desired)) Object.defineProperty(current, k, {value: v, enumerable: true, configurable: true, writable: true});
     const next = marker + JSON.stringify(Object.keys(desired)) + '\n' + JSON.stringify(current, null, 2) + '\n';
+    if (next === old) return;
     const temp = `/proc/self/fd/${fd}/.haco-${crypto.randomBytes(16).toString('hex')}`;
     const file = fs.openSync(temp, C.O_WRONLY | C.O_CREAT | C.O_EXCL, 0o600);
     try {
@@ -75,14 +76,17 @@ function apply(input) {
     if (r.error || r.status !== 0) throw new Error('extension CLI failed');
     return r.stdout;
   }
+  const installed = () => new Set(run(['--list-extensions', '--show-versions']).split(/\r?\n/).map(s => s.trim().toLowerCase()));
+  const before = plan.install.length ? installed() : new Set();
   for (const e of plan.install) {
     if (!/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(e.id) || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(e.version)) throw new Error('invalid extension');
+    if (before.has(`${e.id}@${e.version}`.toLowerCase())) continue;
     const args = ['--install-extension', `${e.id}@${e.version}`, '--do-not-include-pack-dependencies', '--do-not-sync'];
     if (e.preRelease) args.push('--pre-release');
     run(args);
   }
   if (plan.install.length) {
-    const actual = new Set(run(['--list-extensions', '--show-versions']).split(/\r?\n/).map(s => s.trim().toLowerCase()));
+    const actual = installed();
     if (plan.install.some(e => !actual.has(`${e.id}@${e.version}`.toLowerCase()))) throw new Error('extension version mismatch');
   }
   process.stdout.write('haco-vscode-applied\n');
