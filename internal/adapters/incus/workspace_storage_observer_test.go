@@ -32,6 +32,38 @@ func TestWorkspaceMeasurementSizeIsExplicitAndBounded(t *testing.T) {
 	}
 }
 
+func TestWorkspaceMeasurementObservationDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		bytes int64
+		areas int
+		want  time.Duration
+	}{
+		{0, 3, 2 * time.Minute},
+		{1 << 30, 3, 2 * time.Minute},
+		{10 << 30, 1, 2 * time.Minute},
+		{10 << 30, 2, 5 * time.Minute},
+		{10 << 30, 3, 5 * time.Minute},
+	} {
+		m := workspaceStorageObserver{ctx: t.Context(), fileBytes: tc.bytes}
+		start := time.Now()
+		ctx, cancel := m.observationContext(tc.areas)
+		got, ok := ctx.Deadline()
+		cancel()
+		if !ok || got.Before(start.Add(tc.want)) || got.After(time.Now().Add(tc.want)) {
+			t.Fatalf("%d bytes, %d areas: want %s, got %v", tc.bytes, tc.areas, tc.want, got)
+		}
+	}
+	parent, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
+	m := workspaceStorageObserver{ctx: parent, fileBytes: 10 << 30}
+	ctx, cancel := m.observationContext(3)
+	defer cancel()
+	want, _ := parent.Deadline()
+	if got, ok := ctx.Deadline(); !ok || !got.Equal(want) {
+		t.Fatal("observation escaped the parent deadline")
+	}
+}
+
 func TestWorkspaceMeasurementPayloadCommandDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
