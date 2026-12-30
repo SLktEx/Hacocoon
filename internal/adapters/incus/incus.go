@@ -25,7 +25,14 @@ type runtimeStorageState struct {
 	provider func(context.Context) (map[string]string, error)
 }
 
+// DirectDevelopment uses Incus NAT and ordinary guest tooling. Only the
+// trusted composition root selects this mode, before serving any requests.
+func (r *Runtime) DirectDevelopment() bool { return r.directDevelopment }
+
+func (r *Runtime) ConfigureDirectDevelopment(enabled bool) { r.directDevelopment = enabled }
+
 type Runtime struct {
+	directDevelopment        bool
 	maintenanceTooling       func(context.Context) (string, func() error, error)
 	environmentDNS           string
 	trustedHostInterop       func(context.Context) error

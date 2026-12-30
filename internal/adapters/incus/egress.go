@@ -16,6 +16,9 @@ import (
 const sandboxEgressProxyPort = egressproxy.DefaultPort
 
 func (r *Runtime) sandboxProxyConfig(ctx context.Context) (map[string]string, error) {
+	if r.directDevelopment {
+		return map[string]string{}, nil
+	}
 	proxyURL, err := r.sandboxProxyURL(ctx)
 	if err != nil {
 		return nil, err

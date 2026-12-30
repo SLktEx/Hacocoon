@@ -14,6 +14,8 @@ function activate(context) {
   reviewPending = createReview(vscode, { localUI: context.extension.extensionKind === vscode.ExtensionKind.UI });
   context.subscriptions.push({ dispose: reviewPending.dispose });
   context.subscriptions.push(vscode.commands.registerCommand('hacocoon.reviewPending', () => reviewPending()));
+  if (process.env.HACO_SECURITY_UI !== '1') return;
+  void vscode.commands.executeCommand('setContext', 'hacocoon.securityUI', true);
   const output = vscode.window.createOutputChannel('Hacocoon Notifications');
   context.subscriptions.push(output);
   stopped = false;

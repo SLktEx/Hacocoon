@@ -75,6 +75,8 @@ type boundServer struct {
 }
 
 type Broker struct {
+	DirectDevelopment bool
+
 	Repositories    *RepositoryService
 	Environments    EnvironmentStore
 	Capabilities    CapabilityService
@@ -114,6 +116,9 @@ func (b *Broker) Execute(ctx context.Context, request core.CapabilityRequest) (c
 }
 
 func (b *Broker) Start(ctx context.Context) error {
+	if b.DirectDevelopment {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.ctx = ctx
@@ -197,6 +202,9 @@ func (b *Broker) connectionBinding(ctx context.Context, name string) (binding, e
 }
 
 func (b *Broker) Connect(ctx context.Context, name string) error {
+	if b.DirectDevelopment {
+		return core.ErrUnsupported
+	}
 	bound, err := b.connectionBinding(ctx, name)
 	if err != nil {
 		return err

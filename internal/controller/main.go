@@ -57,8 +57,6 @@ func run(parent context.Context, args []string) error {
 		controlapi.RegisterVolumes(server, app.Creation),
 		controlapi.RegisterRemove(server, app.Environments),
 		controlapi.RegisterWorkflow(server, app.Workflow),
-		controlapi.RegisterNetworkRules(server, app.Networks, app.Configuration),
-		controlapi.RegisterNetwork(server, app.Networks),
 		controlapi.RegisterReviews(server, app.Reviews),
 		controlapi.RegisterCache(server, app.Cache),
 		controlapi.RegisterConfiguration(server, app.Configuration),
@@ -75,7 +73,6 @@ func run(parent context.Context, args []string) error {
 		controlapi.RegisterEnvironmentStreams(server, app.Clients),
 		controlapi.RegisterStart(server, app.Environments),
 		controlapi.RegisterStop(server, app.Environments),
-		controlapi.RegisterAWS(server, app.AWS),
 		controlapi.RegisterManagedWorkspaces(server, app.Environments),
 		controlapi.RegisterRepositories(server, app.Repositories, app.GitBroker),
 		controlapi.RegisterOCIImages(server, app.OCIImages),
@@ -92,8 +89,18 @@ func run(parent context.Context, args []string) error {
 		return err
 	}
 
+	if !app.Runtime.DirectDevelopment() {
+		if err := errors.Join(
+			controlapi.RegisterNetworkRules(server, app.Networks, app.Configuration),
+			controlapi.RegisterNetwork(server, app.Networks),
+			controlapi.RegisterAWS(server, app.AWS),
+		); err != nil {
+			return err
+		}
+	}
+
 	var proxyListener net.Listener
-	if standardEgress {
+	if standardEgress && !app.Runtime.DirectDevelopment() {
 		executable, sourceErr := os.Executable()
 		if sourceErr != nil {
 			return sourceErr

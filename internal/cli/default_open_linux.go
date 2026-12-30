@@ -28,7 +28,11 @@ func openStage(ctx context.Context, out io.Writer, stage string, run func() erro
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_, _ = fmt.Fprintln(out, cliMessage("open.waiting", label))
+				message := "open.progress"
+				if securityUIEnabled() {
+					message = "open.waiting"
+				}
+				_, _ = fmt.Fprintln(out, cliMessage(message, label))
 			}
 		}
 	}()

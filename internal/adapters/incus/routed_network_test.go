@@ -11,6 +11,25 @@ import (
 	"github.com/SLktEx/Hacocoon/internal/host"
 )
 
+func TestDirectDevelopmentBridgeAndProxy(t *testing.T) {
+	r := &Runtime{}
+	ref := "haco-example"
+	managed := r.bridgeName(ref)
+	r.ConfigureDirectDevelopment(true)
+	direct := r.bridgeName(ref)
+	if direct == managed || !isEnvironmentBridge(direct) || len(direct) > 15 || !strings.HasPrefix(direct, "hdv") {
+		t.Fatal(direct)
+	}
+	settings, err := r.sandboxProxyConfig(context.Background())
+	if err != nil || len(settings) != 0 || settings == nil {
+		t.Fatalf("unexpected guest proxy settings %v: %v", settings, err)
+	}
+	r.ConfigureDirectDevelopment(false)
+	if r.bridgeName(ref) != managed || r.DirectDevelopment() {
+		t.Fatal("managed mode was not restored")
+	}
+}
+
 func TestEnvironmentBridgeNameIsDeterministicAndLinuxSafe(t *testing.T) {
 	first := environmentBridgeName("haco-alpha")
 	again := environmentBridgeName("haco-alpha")

@@ -187,7 +187,9 @@ func setupDesktopSSHSelected(args []string, launch string, selectedEnvironment *
 		return dailyFailure(os.Stderr, "open", "desktop_client", name, err)
 	}
 	fmt.Fprintln(os.Stderr, "[succeeded] desktop_client\n[running] ssh_connection")
-	fmt.Fprintln(os.Stderr, cliMessage("open.approval"))
+	if securityUIEnabled() {
+		fmt.Fprintln(os.Stderr, cliMessage("open.approval"))
+	}
 	var alias string
 	err = openStage(ctx, os.Stderr, "connection", func() error {
 		var setupErr error

@@ -383,3 +383,32 @@ func TestNewRejectsDuplicateAndInvalidProviderNames(t *testing.T) {
 		t.Fatalf("empty provider error=%v", err)
 	}
 }
+
+func TestDevelopmentApprovalServiceRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy.json")
+	approval, provider, audit := &fakeApproval{}, &fakeProvider{}, &fakeAudit{}
+	service := newTestService(t, NewHostPolicyEvaluator(path), approval, audit, provider)
+	req := core.CapabilityRequest{Capability: "local.echo", Action: "echo", Resource: "safe"}
+	for _, tc := range []struct {
+		document string
+		want     error
+		reviews  int
+		calls    int
+	}{
+		{`{"default":"require-approval"}`, nil, 0, 1},
+		{`{"default":"require-approval","approval_mode":"interactive"}`, core.ErrApprovalDenied, 1, 1},
+		{`{"default":"deny"}`, core.ErrPolicyDenied, 1, 1},
+		{`{"default":"require-approval","approval_mode":"development"}`, nil, 1, 2},
+	} {
+		if err := os.WriteFile(path, []byte(tc.document), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := service.Request(context.Background(), req)
+		if !errors.Is(err, tc.want) || approval.calls != tc.reviews || provider.calls != tc.calls {
+			t.Fatalf("%s: err=%v reviews=%d executions=%d", tc.document, err, approval.calls, provider.calls)
+		}
+		if err == nil && !result.AuditComplete {
+			t.Fatal("automatic execution missing completion audit")
+		}
+	}
+}

@@ -44,7 +44,7 @@ func (r *Runtime) ExternalNetworkAddress(ctx context.Context, address netip.Addr
 			if err != nil {
 				return core.ErrRuntimeUnavailable
 			}
-			if prefix.Addr().Unmap() == address || ((strings.HasPrefix(iface.Name, "hbr") || strings.HasPrefix(iface.Name, "haco-")) && prefix.Contains(address)) {
+			if prefix.Addr().Unmap() == address || ((isEnvironmentBridge(iface.Name) || strings.HasPrefix(iface.Name, "haco-")) && prefix.Contains(address)) {
 				return core.ErrPolicyDenied
 			}
 		}
@@ -277,7 +277,7 @@ func (r *Runtime) DialDevelopmentNetwork(ctx context.Context, address netip.Addr
 	}
 	device := routes[0].Device
 	iface, err := net.InterfaceByName(device)
-	if err != nil || iface.Index <= 0 || strings.HasPrefix(device, sandboxRoutedHostPrefix) || strings.HasPrefix(device, "haco-") ||
+	if err != nil || iface.Index <= 0 || isEnvironmentBridge(device) || strings.HasPrefix(device, "haco-") ||
 		(iface.Flags&net.FlagLoopback != 0 && (!selectedHost || !address.IsLoopback())) {
 		return nil, core.ErrPolicyDenied
 	}

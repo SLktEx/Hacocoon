@@ -28,6 +28,7 @@ type PolicyRule struct {
 }
 
 type PolicyFile struct {
+	ApprovalMode    string              `json:"approval_mode,omitempty"`
 	NetworkServices []NetworkService    `json:"network_services,omitempty"`
 	SavedDecisions  []PolicyRule        `json:"saved_decisions,omitempty"`
 	Default         core.PolicyDecision `json:"default"`
@@ -35,12 +36,21 @@ type PolicyFile struct {
 }
 
 type FilePolicyEvaluator struct {
-	path string
-	now  func() time.Time
+	path        string
+	now         func() time.Time
+	development bool
 }
 
 func NewFilePolicyEvaluator(path string) *FilePolicyEvaluator {
 	return &FilePolicyEvaluator{path: path, now: time.Now}
+}
+
+// NewHostPolicyEvaluator enables unattended development for the product Host.
+// Embedded callers using NewFilePolicyEvaluator retain raw policy semantics.
+func NewHostPolicyEvaluator(path string) *FilePolicyEvaluator {
+	e := NewFilePolicyEvaluator(path)
+	e.development = true
+	return e
 }
 
 func (e *FilePolicyEvaluator) Evaluate(_ context.Context, req core.CapabilityRequest) (core.PolicyEvaluation, error) {
@@ -67,14 +77,19 @@ func (e *FilePolicyEvaluator) Evaluate(_ context.Context, req core.CapabilityReq
 			selected = core.PolicyEvaluation{Decision: rule.Decision, Reason: rule.Reason}
 		}
 	}
-	if selected.Decision != "" {
-		return selected, nil
+	if selected.Decision == "" {
+		selected = core.PolicyEvaluation{Decision: policy.Default, Reason: "default policy"}
+		if selected.Decision == "" {
+			selected.Decision = core.PolicyDeny
+		}
 	}
-	decision := policy.Default
-	if decision == "" {
-		decision = core.PolicyDeny
+	// Resolve precedence before applying the mode. Never persist an automatic
+	// choice. The service repeats this evaluation immediately before execution.
+	if e.development && policy.ApprovalMode != "interactive" && selected.Decision == core.PolicyRequireApproval {
+		selected.Decision = core.PolicyAllow
+		selected.Reason = "development-auto-allow: " + selected.Reason
 	}
-	return core.PolicyEvaluation{Decision: decision, Reason: "default policy"}, nil
+	return selected, nil
 }
 
 func ruleMatches(rule PolicyRule, req core.CapabilityRequest) bool {
@@ -144,6 +159,11 @@ func rejectTrailingJSON(decoder *json.Decoder) error {
 }
 
 func validatePolicy(policy PolicyFile) error {
+	switch policy.ApprovalMode {
+	case "", "development", "interactive":
+	default:
+		return fmt.Errorf("invalid approval mode %q", policy.ApprovalMode)
+	}
 	services := make(map[string]bool)
 	identities := make(map[string]bool)
 	for _, service := range policy.NetworkServices {

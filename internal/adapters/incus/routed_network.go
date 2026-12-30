@@ -29,6 +29,9 @@ func (r *Runtime) ensureRoutedSandboxHost(ctx context.Context) error {
 	if r == nil || r.runner == nil {
 		return core.ErrInvalidArgument
 	}
+	if r.directDevelopment {
+		return nil
+	}
 	if err := r.ensureRoutedProxyAddress(ctx); err != nil {
 		return err
 	}
@@ -202,6 +205,16 @@ func verifyRoutedSandboxFirewall(raw string) error {
 
 func environmentBridgeName(ref string) string { return routedSandboxHostInterface(ref) }
 
+const developmentBridgePrefix = "hdv"
+
+func (r *Runtime) bridgeName(ref string) string {
+	name := environmentBridgeName(ref)
+	if r.directDevelopment {
+		return developmentBridgePrefix + strings.TrimPrefix(name, sandboxRoutedHostPrefix)
+	}
+	return name
+}
+
 func environmentBridgeMAC(ref string) string {
 	return environmentBridgeMACFromInterface(environmentBridgeName(ref))
 }
@@ -212,7 +225,11 @@ func environmentBridgeMACFromInterface(iface string) string {
 }
 
 func (r *Runtime) ensureEnvironmentBridge(ctx context.Context, ref string) (netip.Prefix, error) {
-	bridge := environmentBridgeName(ref)
+	bridge := r.bridgeName(ref)
+	nat, dns := "false", "port=0"
+	if r.directDevelopment {
+		nat, dns = "true", ""
+	}
 	show, err := r.runner.Run(ctx, "incus", "network", "show", bridge, "--project", sandboxBridgeResourceProject)
 	if err != nil {
 		// Keep Incus' network-level IPv4 firewall enabled so its managed bridge
@@ -221,8 +238,8 @@ func (r *Runtime) ensureEnvironmentBridge(ctx context.Context, ref string) (neti
 		// family support on WSL); Hacocoon's earlier inet hooks remain the
 		// authority for spoofing, host exposure and forwarding policy.
 		if _, createErr := r.runner.Run(ctx, "incus", "network", "create", bridge,
-			"ipv4.address=auto", "ipv4.nat=false", "ipv4.firewall=true", "ipv4.dhcp=true", "ipv4.routing=true",
-			"ipv6.address=none", "raw.dnsmasq=port=0", "--project", sandboxBridgeResourceProject,
+			"ipv4.address=auto", "ipv4.nat="+nat, "ipv4.firewall=true", "ipv4.dhcp=true", "ipv4.routing=true",
+			"ipv6.address=none", "raw.dnsmasq="+dns, "--project", sandboxBridgeResourceProject,
 		); createErr != nil {
 			return netip.Prefix{}, fmt.Errorf("create dedicated Environment bridge %s: %w", bridge, createErr)
 		}
@@ -230,8 +247,8 @@ func (r *Runtime) ensureEnvironmentBridge(ctx context.Context, ref string) (neti
 		return netip.Prefix{}, fmt.Errorf("dedicated Environment bridge %s is unmanaged: %w", bridge, core.ErrIncompatibleState)
 	}
 	checks := map[string]string{
-		"ipv4.nat": "false", "ipv4.firewall": "true", "ipv4.dhcp": "true", "ipv4.routing": "true",
-		"ipv6.address": "none", "raw.dnsmasq": "port=0",
+		"ipv4.nat": nat, "ipv4.firewall": "true", "ipv4.dhcp": "true", "ipv4.routing": "true",
+		"ipv6.address": "none", "raw.dnsmasq": dns,
 	}
 	for key, want := range checks {
 		got, getErr := r.runner.Run(ctx, "incus", "network", "get", bridge, key, "--project", sandboxBridgeResourceProject)
@@ -258,7 +275,7 @@ func (r *Runtime) ensureRoutedSandboxSourceGuard(ctx context.Context, ref, subne
 	if err != nil || !prefix.Addr().Is4() {
 		return fmt.Errorf("invalid Environment source guard subnet %q: %w", subnet, core.ErrInvalidArgument)
 	}
-	iface := environmentBridgeName(ref)
+	iface := r.bridgeName(ref)
 	table := routedSandboxGuardTable(ref)
 	shown, listErr := r.runRoutedPrivileged(ctx, "nft", "list", "table", sandboxRoutedFirewallFamily, table)
 	if listErr == nil {
@@ -278,7 +295,7 @@ func (r *Runtime) ensureRoutedSandboxSourceGuard(ctx context.Context, ref, subne
 		return fmt.Errorf("create Environment source guard %s: %w", table, err)
 	}
 	created = true
-	mac := environmentBridgeMAC(ref)
+	mac := environmentBridgeMACFromInterface(r.bridgeName(ref))
 	commands := [][]string{
 		{"add", "chain", sandboxRoutedFirewallFamily, table, "prerouting", "{", "type", "filter", "hook", "prerouting", "priority", "-300", ";", "policy", "accept", ";", "}"},
 		{"add", "rule", sandboxRoutedFirewallFamily, table, "prerouting", "iifname", "\"" + iface + "\"", "ether", "saddr", "!=", mac, "drop"},
@@ -302,7 +319,7 @@ func (r *Runtime) verifyRoutedSandboxSourceGuard(ctx context.Context, ref string
 	if err != nil {
 		return fmt.Errorf("inspect Environment source guard: %w", err)
 	}
-	return verifyRoutedSandboxSourceGuard(shown.Stdout, environmentBridgeName(ref), prefix.String())
+	return verifyRoutedSandboxSourceGuard(shown.Stdout, r.bridgeName(ref), prefix.String())
 }
 
 func verifyRoutedSandboxSourceGuard(raw, iface, subnet string) error {
@@ -344,7 +361,7 @@ func (r *Runtime) removeRoutedSandboxSourceGuard(ctx context.Context, ref string
 	} else if !nftTableMissing(shown) {
 		return fmt.Errorf("inspect Environment source guard %s before cleanup: %w", table, err)
 	}
-	bridge := environmentBridgeName(ref)
+	bridge := r.bridgeName(ref)
 	if _, err := r.runner.Run(ctx, "incus", "network", "delete", bridge, "--project", sandboxBridgeResourceProject); err != nil {
 		show, showErr := r.runner.Run(ctx, "incus", "network", "show", bridge, "--project", sandboxBridgeResourceProject)
 		if showErr == nil || strings.TrimSpace(show.Stdout) != "" {
@@ -362,10 +379,10 @@ func (r *Runtime) addRoutedSandboxNIC(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
-	bridge := environmentBridgeName(ref)
+	bridge := r.bridgeName(ref)
 	args := []string{
 		"config", "device", "add", ref, "eth0", "nic",
-		"name=eth0", "network=" + bridge, "hwaddr=" + environmentBridgeMAC(ref),
+		"name=eth0", "network=" + bridge, "hwaddr=" + environmentBridgeMACFromInterface(r.bridgeName(ref)),
 		"security.port_isolation=true", "--project", r.project,
 	}
 	result, err := r.runner.Run(ctx, "incus", args...)
@@ -389,7 +406,7 @@ func (r *Runtime) verifyRoutedSandboxAntiSpoof(ctx context.Context, ref string) 
 // restoreAbsent is reserved for a stopped, ownership-verified Environment under
 // the canonical lifecycle lock. A running guest must never trigger repair.
 func (r *Runtime) verifyRoutedSandboxAntiSpoofForStart(ctx context.Context, ref string, restoreAbsent bool) error {
-	bridge := environmentBridgeName(ref)
+	bridge := r.bridgeName(ref)
 	configured, err := r.runner.Run(ctx, "incus", "config", "device", "get", ref, "eth0", "network", "--project", r.project)
 	if err != nil || strings.TrimSpace(configured.Stdout) != bridge {
 		if err != nil {
@@ -398,7 +415,7 @@ func (r *Runtime) verifyRoutedSandboxAntiSpoofForStart(ctx context.Context, ref 
 		return fmt.Errorf("Environment NIC network=%q, want %s: %w", strings.TrimSpace(configured.Stdout), bridge, core.ErrIncompatibleState)
 	}
 	mac, err := r.runner.Run(ctx, "incus", "config", "device", "get", ref, "eth0", "hwaddr", "--project", r.project)
-	if err != nil || strings.ToLower(strings.TrimSpace(mac.Stdout)) != environmentBridgeMAC(ref) {
+	if err != nil || strings.ToLower(strings.TrimSpace(mac.Stdout)) != environmentBridgeMACFromInterface(r.bridgeName(ref)) {
 		if err != nil {
 			return fmt.Errorf("verify Environment MAC identity: %w", err)
 		}

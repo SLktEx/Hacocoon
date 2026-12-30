@@ -55,6 +55,24 @@ func TestLocalizedHelpKeepsCommands(t *testing.T) {
 	}
 }
 
+func TestSecurityUIOptIn(t *testing.T) {
+	for _, language := range []cliui.Language{cliui.English, cliui.Japanese} {
+		for _, mode := range []string{"", "0", "1"} {
+			t.Setenv("HACO_SECURITY_UI", mode)
+			var out bytes.Buffer
+			writeLocalizedHelp(&out, language)
+			for _, name := range []string{"approve", "config", "network", "git"} {
+				if strings.Contains(out.String(), "\n  "+name+" ") != (mode == "1") {
+					t.Fatalf("unexpected visibility for %s in mode %q", name, mode)
+				}
+			}
+			if !strings.Contains(out.String(), "haco open") {
+				t.Fatal("development entry missing")
+			}
+		}
+	}
+}
+
 func TestCLIFlagHelpHeading(t *testing.T) {
 	for _, locale := range []string{"C", "ja_JP.UTF-8"} {
 		t.Run(locale, func(t *testing.T) {

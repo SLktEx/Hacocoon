@@ -6,6 +6,8 @@ const pollMs = 1500;
 const statusEl = document.getElementById('status');
 const listEl = document.getElementById('events');
 const enableButton = document.getElementById('enable');
+const securityUI = new URLSearchParams(location.search).get('securityUI') === '1';
+document.querySelector('.controls').hidden = !securityUI;
 const completedCheckbox = document.getElementById('completed');
 
 let cursor = Number.parseInt(localStorage.getItem(cursorKey) || '0', 10);
@@ -67,8 +69,8 @@ async function poll() {
     const batch = await response.json();
     for (const event of batch.events || []) {
       if (!seen.includes(event.event_id)) {
-        await notify(event);
-        render(event);
+        if (securityUI) await notify(event);
+        if (securityUI) render(event);
         remember(event.event_id);
       }
       if (Number.isSafeInteger(event.next_offset) && event.next_offset >= cursor) {

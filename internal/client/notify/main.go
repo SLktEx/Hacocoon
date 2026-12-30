@@ -189,12 +189,23 @@ func (p notifierPrograms) nativeCommand(ctx context.Context, args []string) erro
 	if err != nil {
 		return err
 	}
+	// Consume events even when muted so old notices are not replayed later.
+	if os.Getenv("HACO_SECURITY_UI") != "1" {
+		switch strings.ToLower(strings.TrimSpace(*backend)) {
+		case "auto", "windows", "linux":
+			return runNativeWithStart(ctx, reader, silentNotifier{}, *statePath, *poll, *once, *includeCompleted, *fromNow)
+		}
+	}
 	presenter, err := p.chooseNotifier(*backend)
 	if err != nil {
 		return err
 	}
 	return runNativeWithStart(ctx, reader, presenter, *statePath, *poll, *once, *includeCompleted, *fromNow)
 }
+
+type silentNotifier struct{}
+
+func (silentNotifier) Notify(context.Context, string, string) error { return nil }
 
 func runNative(ctx context.Context, reader batchReader, presenter notifier, statePath string, poll time.Duration, once, includeCompleted bool) error {
 	return runNativeWithStart(ctx, reader, presenter, statePath, poll, once, includeCompleted, false)
